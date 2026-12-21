@@ -357,6 +357,7 @@ async function load() {
   selection = null;
   $("doc-title").textContent = info.title;
   document.title = `${info.title} · Framecap`;
+  video.poster = fileUrl(info.poster, Date.now());
   video.src = fileUrl(info.path, Date.now());
   render();
   try {

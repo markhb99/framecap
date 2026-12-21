@@ -37,6 +37,7 @@ export interface VideoInfo {
   hasAudio: boolean;
   title: string;
   createdAt: number;
+  poster: string;
 }
 
 /** A kept part of a video, [start, end] in seconds. */

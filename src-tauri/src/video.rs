@@ -320,6 +320,8 @@ pub struct VideoInfo {
     has_audio: bool,
     title: String,
     created_at: i64,
+    /// A still of the recording, shown until the video loads.
+    poster: String,
 }
 
 fn video_file(app: &AppHandle, id: &str) -> CmdResult<(PathBuf, crate::library::CaptureMeta)> {
@@ -343,6 +345,7 @@ pub async fn video_info(app: AppHandle, id: String) -> CmdResult<VideoInfo> {
         has_audio: p.has_audio,
         title,
         created_at: meta.created_at,
+        poster: meta.image_path.clone(),
     })
 }
 
