@@ -1,4 +1,5 @@
 import { fillHole } from "./smart.ts";
+import { stampById, stampImage } from "./stamps.ts";
 import { bounds, calloutBox, lensCircle, normRect, stepRadius, type Doc, type Frame, type Rect, type Shape } from "./model.ts";
 
 export type Source = CanvasImageSource & { width: number; height: number };
@@ -293,6 +294,19 @@ export function drawShape(ctx: CanvasRenderingContext2D, img: Source, s: Shape) 
     case "blur":
       drawPixelate(ctx, img, normRect(s.x1, s.y1, s.x2, s.y2), s.blurMode);
       break;
+    case "stamp": {
+      const r = normRect(s.x1, s.y1, s.x2, s.y2);
+      if (r.w < 1 || r.h < 1) break;
+      ctx.shadowColor = "transparent";
+      if (s.image) {
+        const im = stampImage(s.image);
+        if (im) ctx.drawImage(im, r.x, r.y, r.w, r.h);
+      } else {
+        ctx.translate(r.x, r.y);
+        stampById(s.stamp).draw(ctx, r.w, r.h);
+      }
+      break;
+    }
     case "bar": {
       // Simplify: cover the words, then draw a soft rounded bar in their place.
       const r = normRect(s.x1, s.y1, s.x2, s.y2);

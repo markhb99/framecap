@@ -38,6 +38,8 @@ const P: Record<string, string> = {
   blur: '<path d="M4 4h4v4H4zM12 4h4v4h-4zM8 8h4v4H8zM16 8h4v4h-4zM4 12h4v4H4zM12 12h4v4h-4zM8 16h4v4H8zM16 16h4v4h-4z" fill="currentColor" stroke="none" opacity=".85"/>',
   text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
   step: '<circle cx="12" cy="12" r="8.5"/><path d="M10.8 9.2l1.8-1.2v8"/>',
+  stamp: '<path d="M9.5 3.5h5l-.8 6.5h3.3a2 2 0 0 1 2 2v2.5h-14V12a2 2 0 0 1 2-2h3.3z"/><path d="M5 18h14v2.5H5z"/>',
+  guide: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/><path d="M11 8h5"/><circle cx="8" cy="13" r="1.6" fill="currentColor"/><path d="M11 13h5"/><path d="M7 17.5h10"/>',
   crop: '<path d="M7 3v14h14M3 7h14v14"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>',
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/>',

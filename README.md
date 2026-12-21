@@ -35,6 +35,13 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
   is filled in from its surroundings.
 - **Simplify**: turns every word into a soft bar in its own colours, so a
   screenshot shows the layout without details that go out of date.
+- **Stamps** (`K` in the editor): ticks, crosses, warnings, stars, pointers,
+  faces and labels such as NEW, TIP and DONE, drawn as vectors so they stay
+  sharp at any size. Add your own images (a logo or signature) to the set.
+- **Step-by-step guides**: pick captures in the library (click the circle on
+  each, or Ctrl/Cmd-click them in order), then **Make a guide**. Choose Step by
+  step, Grid or Before / after, add a title and a line for each step, and the
+  guide is saved as a new capture you can mark up, copy or export.
 - **Open the library from anywhere** with `Ctrl+Alt+L` (`⌘⌥L`).
 - **Editor** with arrow (one or two heads), line, freehand pen, box and
   ellipse (outline or filled), highlighter, blur (pixelate, smooth blur or
@@ -110,6 +117,5 @@ npm run tauri build    # installers for the current OS
 
 ## Next up
 
-Scrolling capture, screen video and GIF recording, automatic redaction of
-emails/card numbers/keys, step-by-step guides exported to Markdown/HTML/PDF,
-and code signing.
+Screen video and GIF recording, share destinations, sending captures to a
+phone, and code signing.

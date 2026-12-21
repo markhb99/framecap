@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, fileUrl, hydrateIcons, prettyShortcut, toast, type CaptureMeta, type CaptureMode, type Preset, type PresetMode, type Settings } from "./ipc.ts";
 import { icon } from "./icons.ts";
 import { runOcrQueue } from "./ocr.ts";
+import { openGuideDialog } from "./guideDialog.ts";
 
 type View = "all" | "today" | "week" | "edited";
 const VIEW_TITLES: Record<View, string> = { all: "All captures", today: "Today", week: "Last 7 days", edited: "Edited" };
@@ -114,8 +115,21 @@ function card(c: CaptureMeta): HTMLElement {
     mk("trash", "Delete", () => deleteWithUndo(c.id), "danger"),
   );
 
-  el.append(thumb, meta, actions);
-  el.addEventListener("click", () => void api.openCapture(c.id));
+  const pick = document.createElement("button");
+  pick.className = "pick";
+  pick.setAttribute("aria-label", "Pick for a guide");
+  pick.dataset.tip = "Pick for a guide";
+  pick.addEventListener("click", (e) => {
+    e.stopPropagation();
+    togglePick(c.id);
+  });
+
+  el.append(thumb, meta, actions, pick);
+  el.addEventListener("click", (e) => {
+    // Ctrl/Cmd/Shift-click picks; once picking, a plain click picks too.
+    if (e.ctrlKey || e.metaKey || e.shiftKey || picked.length) togglePick(c.id);
+    else void api.openCapture(c.id);
+  });
   el.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     showMenu(e.clientX, e.clientY, c);
@@ -130,6 +144,43 @@ function card(c: CaptureMeta): HTMLElement {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") void copyCapture(c.id);
   });
   return el;
+}
+
+// ---------------------------------------------------------------- pick for a guide
+
+/** Captures picked for a guide, in the order they were picked. */
+let picked: string[] = [];
+const known = new Map<string, CaptureMeta>();
+
+function togglePick(id: string) {
+  picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id];
+  syncPicks();
+}
+function clearPicks() {
+  picked = [];
+  syncPicks();
+}
+function syncPicks() {
+  picked = picked.filter((id) => known.has(id) && !pendingDeletes.has(id));
+  document.body.classList.toggle("picking", picked.length > 0);
+  sections.querySelectorAll<HTMLElement>(".card").forEach((card) => {
+    const n = picked.indexOf(card.dataset.id ?? "");
+    card.classList.toggle("picked", n >= 0);
+    const pick = card.querySelector<HTMLElement>(".pick")!;
+    pick.textContent = n >= 0 ? String(n + 1) : "";
+    card.setAttribute("aria-pressed", String(n >= 0));
+  });
+  $("pickbar").hidden = picked.length === 0;
+  $("pick-count").textContent = `${picked.length} picked`;
+}
+function makeGuide() {
+  if (!picked.length) {
+    toast("Pick the captures for your guide first: click the circle on each one, or Ctrl-click them, in order.");
+    document.body.classList.add("picking-hint");
+    setTimeout(() => document.body.classList.remove("picking-hint"), 4000);
+    return;
+  }
+  void openGuideDialog(picked.map((id) => known.get(id)!), clearPicks);
 }
 
 async function copyCapture(id: string) {
@@ -226,6 +277,8 @@ async function render() {
   const [allRaw, foundRaw] = await Promise.all([api.listCaptures(), query ? api.listCaptures(query) : null]);
   if (seq !== renderSeq) return;
   const all = allRaw.filter((c) => !pendingDeletes.has(c.id));
+  known.clear();
+  for (const c of all) known.set(c.id, c);
   const found = foundRaw?.filter((c) => !pendingDeletes.has(c.id)) ?? null;
 
   for (const v of ["all", "today", "week", "edited"] as View[]) {
@@ -260,6 +313,7 @@ async function render() {
     frag.append(h, grid);
   }
   sections.replaceChildren(frag);
+  syncPicks();
   if (focusedId) sections.querySelector<HTMLElement>(`[data-id="${focusedId}"]`)?.focus();
 
   empty.hidden = items.length > 0;
@@ -322,6 +376,9 @@ function setCardSize(small: boolean) {
   localStorage.setItem("smallCards", small ? "1" : "");
 }
 $("size-s").addEventListener("click", () => setCardSize(true));
+$("make-guide").addEventListener("click", makeGuide);
+$("pick-guide").addEventListener("click", makeGuide);
+$("pick-clear").addEventListener("click", clearPicks);
 $("size-l").addEventListener("click", () => setCardSize(false));
 setCardSize(Boolean(localStorage.getItem("smallCards")));
 
@@ -338,6 +395,7 @@ addEventListener("keydown", (e) => {
     capture("region");
   } else if (e.key === "Escape") {
     if (menuEl) closeMenu();
+    else if (picked.length && $("settings-backdrop").hidden) clearPicks();
     else if (!$("settings-backdrop").hidden) closeSettings();
     else if (document.activeElement === search && search.value) {
       search.value = "";

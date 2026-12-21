@@ -78,6 +78,10 @@ export const api = {
   copyImage: (png: Uint8Array) => invoke<void>("copy_image", png),
   copyCapture: (id: string) => invoke<void>("copy_capture", { id }),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
+  readImage: (id: string) => invoke<ArrayBuffer>("read_image", { id }),
+  /** Stores a made image (such as a step-by-step guide) as a new capture and opens it. */
+  addImage: (png: Uint8Array, title: string) =>
+    invoke<string>("add_image", png, { headers: { "x-title": enc(title) } }),
   exportImage: (path: string, png: Uint8Array) =>
     invoke<void>("export_image", png, { headers: { "x-path": enc(path) } }),
   deleteCapture: (id: string) => invoke<void>("delete_capture", { id }),

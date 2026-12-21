@@ -634,6 +634,17 @@ async fn read_original(id: String, state: tauri::State<'_, AppState>) -> CmdResu
     Ok(Response::new(std::fs::read(path).map_err(e)?))
 }
 
+/// The capture as it looks now: the edited image if there is one.
+#[tauri::command]
+async fn read_image(id: String, state: tauri::State<'_, AppState>) -> CmdResult<Response> {
+    let path = {
+        let lib = state.library.lock().unwrap();
+        let meta = lib.get(&id).map_err(e)?.ok_or("Capture not found")?;
+        PathBuf::from(meta.image_path)
+    };
+    Ok(Response::new(std::fs::read(path).map_err(e)?))
+}
+
 fn raw_body(request: &Request) -> CmdResult<Vec<u8>> {
     match request.body() {
         InvokeBody::Raw(b) => Ok(b.clone()),
@@ -691,6 +702,18 @@ async fn save_edit(app: AppHandle, request: Request<'_>, state: tauri::State<'_,
     drop(lib);
     let _ = app.emit("library-changed", &id);
     Ok(())
+}
+
+/// Saves a PNG made in the app (a guide from a template) as a new capture
+/// and opens it in the editor.
+#[tauri::command]
+async fn add_image(app: AppHandle, request: Request<'_>) -> CmdResult<String> {
+    let body = raw_body(&request)?;
+    let title = percent_decode(&header(&request, "x-title").unwrap_or_default());
+    let img = image::load_from_memory_with_format(&body, image::ImageFormat::Png).map_err(e)?.to_rgba8();
+    let id = store_capture(&app, &img, "Framecap", &title)?;
+    open_editor(&app, &id)?;
+    Ok(id)
 }
 
 #[tauri::command]
@@ -1014,6 +1037,7 @@ pub fn run() {
             list_captures,
             get_capture,
             read_original,
+            read_image,
             save_edit,
             copy_image,
             copy_capture,
@@ -1033,6 +1057,7 @@ pub fn run() {
             open_data_folder,
             scroll_control,
             run_preset,
+            add_image,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Framecap");

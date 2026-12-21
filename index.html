@@ -59,6 +59,7 @@
             <input id="search" type="search" placeholder="Search text in screenshots, apps and window titles" autocomplete="off" />
             <kbd id="kbd-search"></kbd>
           </label>
+          <button id="make-guide" data-tip="Combine captures into a step-by-step guide"><span data-icon="guide"></span>Make a guide</button>
           <div class="seg" role="group" aria-label="Thumbnail size">
             <button class="ghost icon-only" id="size-s" data-tip="Small thumbnails"><span data-icon="grid_s"></span></button>
             <button class="ghost icon-only" id="size-l" data-tip="Large thumbnails"><span data-icon="grid_l"></span></button>
@@ -73,6 +74,13 @@
             <p class="muted" id="empty-text"></p>
             <button class="primary" id="empty-capture"><span data-icon="area"></span>Take your first capture</button>
           </section>
+        </div>
+
+        <div class="pickbar" id="pickbar" hidden>
+          <span data-icon="guide"></span><strong id="pick-count"></strong>
+          <span class="muted small">Click captures in the order you want them</span>
+          <button class="primary" id="pick-guide">Make a guide</button>
+          <button class="ghost" id="pick-clear">Clear</button>
         </div>
 
         <footer class="statusbar">

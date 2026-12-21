@@ -96,6 +96,17 @@
             <span class="switch"><input type="checkbox" id="opt-shadow" /><span></span></span>
           </label>
         </section>
+        <section id="stamp-section" hidden>
+          <h3>Stamps</h3>
+          <div class="stamp-grid" id="stamp-symbols"></div>
+          <div class="label">Labels</div>
+          <div class="stamp-grid labels" id="stamp-labels"></div>
+          <div class="label">Your images</div>
+          <div class="stamp-grid" id="stamp-mine"></div>
+          <p class="muted small" id="stamp-mine-empty">Add your logo, a signature or any picture you use often. It stays on this computer.</p>
+          <button id="stamp-add" class="full"><span data-icon="plus"></span>Add your own image…</button>
+          <input type="file" id="stamp-file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" multiple hidden />
+        </section>
         <section id="crop-section" hidden>
           <h3>Crop</h3>
           <p class="muted small">Drag over the image to choose what to keep. Press Esc when you're done.</p>

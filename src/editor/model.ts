@@ -17,6 +17,7 @@ export type Tool =
   | "spotlight"
   | "magnify"
   | "move"
+  | "stamp"
   | "crop";
 
 /** "bar" is made by Simplify, not drawn with a tool. */
@@ -53,6 +54,9 @@ export interface Shape {
   src?: Rect;
   /** Simplify bars: the background colour they cover the text with. */
   bg?: string;
+  /** Stamps: a built-in stamp's id, or an image as a data URL. */
+  stamp?: string;
+  image?: string;
 }
 
 export type BlurMode = "pixelate" | "blur" | "redact";

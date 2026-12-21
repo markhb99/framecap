@@ -176,3 +176,27 @@ body.strip-hidden .strip-toggle { margin-left: auto; transform: rotate(180deg); 
 .strip-item[aria-current="true"] { border-color: var(--accent); }
 .strip-item img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .strip-toggle { align-self: flex-start; }
+
+/* ---- stamps */
+.stamp-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 12px; }
+.stamp-grid.labels { grid-template-columns: repeat(2, 1fr); }
+.stamp-btn {
+  height: 42px; padding: 0; display: grid; place-items: center;
+  border-radius: 8px; background: var(--surface-2, rgba(127,127,127,.08));
+  border: 1px solid transparent;
+}
+.stamp-btn.wide { height: 34px; }
+.stamp-btn canvas { display: block; max-width: 100%; }
+.stamp-btn.wide canvas { max-width: calc(100% - 8px); height: auto !important; }
+.stamp-btn img { max-width: 32px; max-height: 32px; object-fit: contain; }
+.stamp-btn:hover { border-color: var(--border-strong, rgba(127,127,127,.4)); }
+.stamp-btn[aria-pressed="true"] { border-color: var(--accent, #2f7df6); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #2f7df6) 25%, transparent); }
+.stamp-own { position: relative; }
+.stamp-own .stamp-btn { width: 100%; }
+.stamp-remove {
+  position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0;
+  border-radius: 50%; font-size: 13px; line-height: 16px; display: none;
+  background: #111; color: #fff; border: 1px solid #fff;
+}
+.stamp-own:hover .stamp-remove { display: block; }
+#stamp-mine:empty { display: none; }

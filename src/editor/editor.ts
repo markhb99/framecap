@@ -26,6 +26,7 @@ import {
 } from "./model.ts";
 import { BACKGROUNDS } from "./render.ts";
 import { barColours, detectObject } from "./smart.ts";
+import { STAMPS, customStamps, fileToStamp, onStampImageLoad, saveCustomStamps, stampById, stampImage } from "./stamps.ts";
 import { findSensitive, KIND_LABELS, type Finding, type FindingKind } from "./redact.ts";
 import { recognizeLines, recognizeText } from "../ocr.ts";
 import {
@@ -64,7 +65,8 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string; sepAfter?: 
   { tool: "blur", label: "Blur", key: "B", help: "Drag over anything private to pixelate it. The original stays on your computer only.", sepAfter: true },
   { tool: "text", label: "Text", key: "T", help: "Click to add text. Ctrl+Enter or Esc to finish." },
   { tool: "callout", label: "Callout", key: "O", help: "Drag from the thing you're pointing at to where the bubble should go, then type." },
-  { tool: "step", label: "Step number", key: "N", help: "Click to drop numbered steps. They renumber themselves when you delete one.", sepAfter: true },
+  { tool: "step", label: "Step number", key: "N", help: "Click to drop numbered steps. They renumber themselves when you delete one." },
+  { tool: "stamp", label: "Stamps", key: "K", help: "Pick a stamp below, then click to place it. Drag it to move it; drag a corner to resize.", sepAfter: true },
   { tool: "spotlight", label: "Spotlight", key: "S", help: "Drag around what matters. Everything else is dimmed." },
   { tool: "magnify", label: "Magnifier", key: "M", help: "Drag over a small detail to show it enlarged in a lens.", sepAfter: true },
   { tool: "move", label: "Smart Move", key: "G", help: "Click a button, icon or word to lift it out of the screenshot, or drag a box around anything. Drag it somewhere else and the gap fills in. Drag a corner to resize; hold Shift to keep its shape.", sepAfter: true },
@@ -81,6 +83,10 @@ let tool: Tool = (localStorage.getItem("tool") as Tool) || "arrow";
 if (tool === "crop" || !TOOLS.some((t) => t.tool === tool)) tool = "arrow";
 let color = localStorage.getItem("color") || COLORS[0];
 let widthIdx = Number(localStorage.getItem("width") ?? 1) || 1;
+/** The stamp to place next: a built-in stamp's id, or an image's data URL. */
+let currentStamp = localStorage.getItem("stamp") || "check";
+/** The stamp just placed: picking another one then sets the next stamp rather than swapping this one. */
+let placedStamp: string | null = null;
 
 interface StyleState {
   fill: boolean;
@@ -104,7 +110,7 @@ const OPTIONS: Record<Opt, ShapeKind[]> = {
   dashed: LINES,
   blurmode: ["blur"],
   zoom: ["magnify"],
-  opacity: [...LINES, "highlight", "text", "callout", "step", "move"],
+  opacity: [...LINES, "highlight", "text", "callout", "step", "move", "stamp"],
   shadow: [...LINES, "text", "callout", "step", "move"],
 };
 const applies = (o: Opt, kind: string) => (OPTIONS[o] as string[]).includes(kind);
@@ -228,13 +234,19 @@ function syncToolbar() {
   $("opacity-value").textContent = `${op}%`;
   ($("opt-shadow") as HTMLInputElement).checked = Boolean(v("shadow", sel ? kind === "arrow" || kind === "callout" : style.shadow));
   const info = TOOLS.find((t) => t.tool === (sel ? "select" : tool))!;
-  const selName = sel?.kind === "bar" ? "simplified word" : sel?.kind === "move" ? "moved piece" : TOOLS.find((t) => t.tool === sel?.kind)?.label.toLowerCase();
+  const selName = sel?.kind === "bar" ? "simplified word" : sel?.kind === "move" ? "moved piece" : sel?.kind === "stamp" ? "stamp" : TOOLS.find((t) => t.tool === sel?.kind)?.label.toLowerCase();
   $("tool-name").textContent = sel ? `Selected ${selName ?? "mark"}` : info.label;
-  $("tool-help").textContent = sel ? "Change its colour or size below, drag to move it, or press Delete." : info.help;
+  $("tool-help").textContent = !sel
+    ? info.help
+    : sel.kind === "stamp"
+      ? "Drag to move it or a corner to resize. Pick a stamp below to swap it, or press Delete."
+      : "Change its colour or size below, drag to move it, or press Delete.";
   const cropping = tool === "crop";
   $("crop-section").hidden = !cropping;
   $("style-section").hidden = cropping || (tool === "select" && !sel);
   $("selection-section").hidden = !sel || tool !== "select";
+  $("stamp-section").hidden = !(tool === "stamp" || sel?.kind === "stamp");
+  syncStampPicker();
   ($("clear-crop") as HTMLButtonElement).disabled = !doc?.crop;
   ($("undo") as HTMLButtonElement).disabled = !history?.canUndo;
   ($("redo") as HTMLButtonElement).disabled = !history?.canRedo;
@@ -268,6 +280,137 @@ function setTool(t: Tool) {
   layout();
   syncToolbar();
 }
+
+// ---------------------------------------------------------------- stamps
+
+const isImageStamp = (v: string) => v.startsWith("data:");
+
+/** Width ÷ height of a stamp choice; images use their own shape. */
+function stampAspect(v: string) {
+  if (!isImageStamp(v)) return stampById(v).aspect;
+  const im = stampImage(v);
+  return im && im.naturalHeight ? im.naturalWidth / im.naturalHeight : 1;
+}
+
+/** A new stamp of the current choice, centred on (x, y). */
+function newStamp(x: number, y: number): Shape {
+  const aspect = stampAspect(currentStamp);
+  // Labels are shorter than symbols so they read as tags, not banners.
+  const h = (aspect > 1.5 ? 40 : 64) * unit * Math.max(1, Math.min(img.width, img.height) / 1400);
+  const w = h * aspect;
+  const kind = isImageStamp(currentStamp) ? { image: currentStamp } : { stamp: currentStamp };
+  return {
+    id: newId(), kind: "stamp", x1: x - w / 2, y1: y - h / 2, x2: x + w / 2, y2: y + h / 2,
+    color, width: 0, ...kind, ...styleFor("stamp"),
+  };
+}
+
+function pickStamp(v: string) {
+  currentStamp = v;
+  localStorage.setItem("stamp", v);
+  const sel = selected();
+  if (sel?.kind === "stamp" && sel.id !== placedStamp) {
+    // Swap the selected stamp, keeping its height and centre.
+    const r = normRect(sel.x1, sel.y1, sel.x2, sel.y2);
+    const w = r.h * stampAspect(v);
+    const cx = r.x + r.w / 2;
+    updateSelected({
+      x1: cx - w / 2, x2: cx + w / 2, y1: r.y, y2: r.y + r.h,
+      stamp: isImageStamp(v) ? undefined : v, image: isImageStamp(v) ? v : undefined,
+    });
+  } else syncToolbar();
+}
+
+const stampButtons: [string, HTMLButtonElement][] = [];
+
+function stampButton(v: string, label: string, wide: boolean) {
+  const b = document.createElement("button");
+  b.className = wide ? "stamp-btn wide" : "stamp-btn";
+  b.setAttribute("aria-label", label);
+  b.dataset.tip = label;
+  if (isImageStamp(v)) {
+    const im = document.createElement("img");
+    im.src = v;
+    im.alt = "";
+    b.append(im);
+  } else {
+    const def = stampById(v);
+    const dpr = window.devicePixelRatio || 1;
+    const h = wide ? 22 : 30;
+    const w = wide ? Math.round(h * def.aspect) : 30;
+    const c = document.createElement("canvas");
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    c.style.width = `${w}px`;
+    c.style.height = `${h}px`;
+    const cx = c.getContext("2d")!;
+    cx.scale(dpr, dpr);
+    def.draw(cx, w, h);
+    b.append(c);
+  }
+  b.addEventListener("click", () => pickStamp(v));
+  stampButtons.push([v, b]);
+  return b;
+}
+
+function buildStampPicker() {
+  stampButtons.length = 0;
+  const symbols = $("stamp-symbols");
+  const labels = $("stamp-labels");
+  symbols.replaceChildren(...STAMPS.filter((d) => d.aspect <= 1.5).map((d) => stampButton(d.id, d.label, false)));
+  labels.replaceChildren(...STAMPS.filter((d) => d.aspect > 1.5).map((d) => stampButton(d.id, d.label, true)));
+  const mine = $("stamp-mine");
+  const list = customStamps();
+  mine.replaceChildren(
+    ...list.map((src, i) => {
+      const cell = document.createElement("div");
+      cell.className = "stamp-own";
+      const b = stampButton(src, `Your image ${i + 1}`, false);
+      const x = document.createElement("button");
+      x.className = "stamp-remove";
+      x.setAttribute("aria-label", "Remove this image");
+      x.textContent = "×";
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        saveCustomStamps(list.filter((_, j) => j !== i));
+        if (currentStamp === src) currentStamp = "check";
+        buildStampPicker();
+        syncStampPicker();
+      });
+      cell.append(b, x);
+      return cell;
+    }),
+  );
+  $("stamp-mine-empty").hidden = list.length > 0;
+}
+
+function syncStampPicker() {
+  const sel = selected();
+  const active = sel?.kind === "stamp" && sel.id !== placedStamp ? (sel.image ?? sel.stamp ?? "") : currentStamp;
+  for (const [v, b] of stampButtons) b.setAttribute("aria-pressed", String(v === active));
+}
+
+const stampFile = $("stamp-file") as HTMLInputElement;
+$("stamp-add").addEventListener("click", () => stampFile.click());
+stampFile.addEventListener("change", async () => {
+  const files = [...(stampFile.files ?? [])];
+  stampFile.value = "";
+  if (!files.length) return;
+  try {
+    const added: string[] = [];
+    for (const f of files) added.push(await fileToStamp(f));
+    saveCustomStamps([...customStamps(), ...added]);
+    buildStampPicker();
+    pickStamp(added[added.length - 1]);
+    toast(added.length > 1 ? `Added ${added.length} images to your stamps.` : "Added to your stamps. Click the capture to place it.");
+  } catch {
+    toast("That file couldn't be used as a stamp. Try a PNG or JPG.", false);
+  }
+});
+onStampImageLoad(() => {
+  if (doc) draw();
+});
+buildStampPicker();
 
 function updateSelected(patch: Partial<Shape>) {
   const s = selected();
@@ -366,7 +509,7 @@ function draw() {
   const editingId = textEditing?.id;
   drawScene(ctx, img, editingId ? shapes.filter((s) => s.id !== editingId) : shapes);
   const s = selected();
-  if (s && (tool === "select" || (tool === "move" && s.kind === "move")) && !textEditing) drawSelection(ctx, s, k);
+  if (s && (tool === "select" || (tool === s.kind && (tool === "move" || tool === "stamp"))) && !textEditing) drawSelection(ctx, s, k);
   if (tool === "crop") {
     const r = cropDraft ?? doc.crop;
     if (r) drawCropShade(ctx, img.width, img.height, r, k);
@@ -432,6 +575,7 @@ canvas.addEventListener("pointerdown", (e) => {
     }
     const hit = shapeAt(doc.shapes, p.x, p.y, 6 * k);
     selectedId = hit?.id ?? null;
+    placedStamp = null;
     if (hit) {
       drag = { kind: "move", lx: p.x, ly: p.y, moved: false };
       // Picking a mark makes its colour and size the current ones.
@@ -469,6 +613,29 @@ canvas.addEventListener("pointerdown", (e) => {
     drag = { kind: "draw", sx: p.x, sy: p.y };
     return;
   }
+  if (tool === "stamp") {
+    // A corner of the selected stamp resizes it; a stamp itself drags.
+    const cur = selected();
+    const h = cur?.kind === "stamp" ? handleAt(cur, p.x, p.y) : null;
+    if (h) {
+      drag = { kind: "resize", handle: h };
+      return;
+    }
+    const hit = shapeAt(doc.shapes.filter((s) => s.kind === "stamp"), p.x, p.y, 2 * k);
+    if (hit) {
+      selectedId = hit.id;
+      placedStamp = null;
+      drag = { kind: "move", lx: p.x, ly: p.y, moved: false };
+      syncToolbar();
+      draw();
+      return;
+    }
+    const s = newStamp(p.x, p.y);
+    doc = { ...doc, shapes: [...doc.shapes, s] };
+    selectedId = placedStamp = s.id;
+    commit();
+    return;
+  }
   if (tool === "step") {
     const s: Shape = { id: newId(), kind: "step", x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, width: strokeWidth(), n: nextStepNumber(doc.shapes), ...styleFor("step") };
     doc = { ...doc, shapes: [...doc.shapes, s] };
@@ -494,6 +661,10 @@ canvas.addEventListener("pointermove", (e) => {
       const s = selected();
       const onPiece = shapeAt(doc.shapes.filter((x) => x.kind === "move"), p.x, p.y, 4 * k);
       canvas.style.cursor = s?.kind === "move" && handleAt(s, p.x, p.y) ? "nwse-resize" : onPiece ? "move" : "crosshair";
+    } else if (tool === "stamp") {
+      const s = selected();
+      const onStamp = shapeAt(doc.shapes.filter((x) => x.kind === "stamp"), p.x, p.y, 2 * k);
+      canvas.style.cursor = s?.kind === "stamp" && handleAt(s, p.x, p.y) ? "nwse-resize" : onStamp ? "move" : "copy";
     }
     return;
   }
@@ -525,7 +696,7 @@ canvas.addEventListener("pointermove", (e) => {
       if (!s) return;
       const h = drag.handle;
       let { x, y } = p;
-      if (e.shiftKey && (s.kind === "move" || s.kind === "rect" || s.kind === "ellipse" || s.kind === "blur")) {
+      if (s.kind === "stamp" || (e.shiftKey && (s.kind === "move" || s.kind === "rect" || s.kind === "ellipse" || s.kind === "blur"))) {
         // Shift keeps the shape: follow the drag along the box's diagonal.
         const ox = h.xKey === "x1" ? s.x2 : s.x1;
         const oy = h.yKey === "y1" ? s.y2 : s.y1;
