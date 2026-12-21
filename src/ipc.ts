@@ -55,6 +55,7 @@ export const api = {
   },
   copyImage: (png: Uint8Array) => invoke<void>("copy_image", png),
   copyCapture: (id: string) => invoke<void>("copy_capture", { id }),
+  copyText: (text: string) => invoke<void>("copy_text", { text }),
   exportImage: (path: string, png: Uint8Array) =>
     invoke<void>("export_image", png, { headers: { "x-path": enc(path) } }),
   deleteCapture: (id: string) => invoke<void>("delete_capture", { id }),

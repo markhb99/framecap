@@ -449,6 +449,11 @@ fn copy_image(request: Request) -> CmdResult<()> {
 }
 
 #[tauri::command]
+fn copy_text(text: String) -> CmdResult<()> {
+    arboard::Clipboard::new().map_err(e)?.set_text(text).map_err(e)
+}
+
+#[tauri::command]
 fn copy_capture(id: String, state: tauri::State<AppState>) -> CmdResult<()> {
     let path = {
         let lib = state.library.lock().unwrap();
@@ -679,6 +684,7 @@ pub fn run() {
             save_edit,
             copy_image,
             copy_capture,
+            copy_text,
             export_image,
             delete_capture,
             pending_ocr,

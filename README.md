@@ -11,10 +11,19 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
   screen: drag to select an area, click a window to take just that window, or
   press Enter for the whole screen. `Ctrl+Shift+2` (`⌘⇧2`) takes the whole
   screen at once. Both are also in the tray/menu-bar icon.
-- **Editor** with arrow, line, box, ellipse, highlighter, blur (pixelate),
-  text, numbered steps and crop. Everything stays re-editable: the original
-  capture is never changed. Undo/redo, Shift to keep lines straight and boxes
-  square, arrow keys to nudge. Tool shortcuts: V A L R E H B T N C.
+- **Editor** with arrow (one or two heads), line, freehand pen, box and
+  ellipse (outline or filled), highlighter, blur (pixelate, smooth blur or
+  black bar), text, speech-bubble callouts, numbered steps, spotlight (dims
+  everything else), magnifier lens and crop. Every mark has colour, size,
+  opacity, dashed lines and drop shadow options, and stays re-editable: the
+  original capture is never changed. Undo/redo, duplicate (Ctrl+D), Shift for
+  straight lines and squares, arrow keys to nudge, zoom, and a shortcut sheet (?).
+- **Smart Redact** reads the capture on your computer and finds email
+  addresses, phone and card numbers, IP addresses, bank numbers and API keys,
+  then hides the ones you pick in one click.
+- **Copy all text** from any capture (OCR, offline).
+- **Export style**: gradient background, padding, rounded corners and shadow,
+  ready for docs and slides.
 - **Copy** (`Ctrl/⌘+C`) puts the finished image on the clipboard; **Save as**
   (`Ctrl/⌘+S`) writes PNG or JPEG.
 - **Library** of every capture, newest first, with edits saved automatically.

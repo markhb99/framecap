@@ -2,6 +2,7 @@
 // Runs entirely on this computer with bundled language data.
 import { createWorker, type Worker } from "tesseract.js";
 import { api } from "./ipc.ts";
+import type { OcrLine } from "./editor/redact.ts";
 
 let worker: Promise<Worker> | null = null;
 let running = false;
@@ -44,4 +45,26 @@ export async function runOcrQueue(onProgress: (remaining: number) => void) {
   } finally {
     running = false;
   }
+}
+
+/** The words in an image, line by line, with their boxes in image pixels. */
+export async function recognizeLines(image: Blob): Promise<OcrLine[]> {
+  const w = await getWorker();
+  const res = await w.recognize(image, {}, { blocks: true });
+  const lines: OcrLine[] = [];
+  for (const block of res.data.blocks ?? []) {
+    for (const para of block.paragraphs) {
+      for (const line of para.lines) {
+        lines.push({ words: line.words.map((wd) => ({ text: wd.text, bbox: wd.bbox })) });
+      }
+    }
+  }
+  return lines;
+}
+
+/** All the text in an image, keeping line breaks. */
+export async function recognizeText(image: Blob): Promise<string> {
+  const w = await getWorker();
+  const res = await w.recognize(image);
+  return res.data.text.replace(/\n{3,}/g, "\n\n").trim();
 }

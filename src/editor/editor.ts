@@ -13,12 +13,21 @@ import {
   parseDoc,
   renumberSteps,
   shapeAt,
+  duplicateShape,
+  calloutBox,
+  type BlurMode,
   type Doc,
+  type Frame,
   type Rect,
   type Shape,
+  type ShapeKind,
   type Tool,
 } from "./model.ts";
+import { BACKGROUNDS } from "./render.ts";
+import { findSensitive, KIND_LABELS, type Finding, type FindingKind } from "./redact.ts";
+import { recognizeLines, recognizeText } from "../ocr.ts";
 import {
+  isLight,
   drawCropShade,
   drawScene,
   drawSelection,
@@ -45,12 +54,16 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string; sepAfter?: 
   { tool: "select", label: "Select", key: "V", help: "Click a mark to select it, drag to move it, or drag a handle to resize. Double-click text to edit it.", sepAfter: true },
   { tool: "arrow", label: "Arrow", key: "A", help: "Drag to draw an arrow. Hold Shift for straight angles." },
   { tool: "line", label: "Line", key: "L", help: "Drag to draw a line. Hold Shift for straight angles." },
+  { tool: "pen", label: "Pen", key: "P", help: "Draw freehand. The stroke is smoothed as you go." },
   { tool: "rect", label: "Box", key: "R", help: "Drag to draw a box. Hold Shift for a square." },
   { tool: "ellipse", label: "Ellipse", key: "E", help: "Drag to draw an ellipse. Hold Shift for a circle.", sepAfter: true },
   { tool: "highlight", label: "Highlight", key: "H", help: "Drag over text to highlight it like a marker pen." },
   { tool: "blur", label: "Blur", key: "B", help: "Drag over anything private to pixelate it. The original stays on your computer only.", sepAfter: true },
   { tool: "text", label: "Text", key: "T", help: "Click to add text. Ctrl+Enter or Esc to finish." },
+  { tool: "callout", label: "Callout", key: "O", help: "Drag from the thing you're pointing at to where the bubble should go, then type." },
   { tool: "step", label: "Step number", key: "N", help: "Click to drop numbered steps. They renumber themselves when you delete one.", sepAfter: true },
+  { tool: "spotlight", label: "Spotlight", key: "S", help: "Drag around what matters. Everything else is dimmed." },
+  { tool: "magnify", label: "Magnifier", key: "M", help: "Drag over a small detail to show it enlarged in a lens.", sepAfter: true },
   { tool: "crop", label: "Crop", key: "C", help: "Drag to choose what to keep." },
 ];
 const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#14b8a6", "#2563eb", "#8b5cf6", "#ec4899", "#111111", "#ffffff"];
@@ -64,6 +77,86 @@ let tool: Tool = (localStorage.getItem("tool") as Tool) || "arrow";
 if (tool === "crop" || !TOOLS.some((t) => t.tool === tool)) tool = "arrow";
 let color = localStorage.getItem("color") || COLORS[0];
 let widthIdx = Number(localStorage.getItem("width") ?? 1) || 1;
+
+interface StyleState {
+  fill: boolean;
+  dashed: boolean;
+  doubleHead: boolean;
+  shadow: boolean;
+  opacity: number;
+  blurMode: BlurMode;
+  zoom: number;
+}
+const DEFAULT_STYLE: StyleState = { fill: false, dashed: false, doubleHead: false, shadow: true, opacity: 1, blurMode: "pixelate", zoom: 2 };
+let style: StyleState = { ...DEFAULT_STYLE, ...JSON.parse(localStorage.getItem("style") || "{}") };
+
+type Opt = "color" | "width" | "fill" | "ends" | "dashed" | "blurmode" | "zoom" | "opacity" | "shadow";
+const LINES: ShapeKind[] = ["arrow", "line", "pen", "rect", "ellipse"];
+const OPTIONS: Record<Opt, ShapeKind[]> = {
+  color: ["arrow", "line", "pen", "rect", "ellipse", "highlight", "text", "callout", "step", "magnify"],
+  width: ["arrow", "line", "pen", "rect", "ellipse", "text", "callout", "step", "magnify"],
+  fill: ["rect", "ellipse"],
+  ends: ["arrow"],
+  dashed: LINES,
+  blurmode: ["blur"],
+  zoom: ["magnify"],
+  opacity: [...LINES, "highlight", "text", "callout", "step"],
+  shadow: [...LINES, "text", "callout", "step"],
+};
+const applies = (o: Opt, kind: string) => (OPTIONS[o] as string[]).includes(kind);
+
+/** The current style options that apply to a new mark of this kind. */
+function styleFor(kind: ShapeKind): Partial<Shape> {
+  const out: Partial<Shape> = {};
+  if (applies("fill", kind)) out.fill = style.fill;
+  if (applies("ends", kind)) out.doubleHead = style.doubleHead;
+  if (applies("dashed", kind)) out.dashed = style.dashed;
+  if (applies("blurmode", kind)) out.blurMode = style.blurMode;
+  if (applies("zoom", kind)) out.zoom = style.zoom;
+  if (applies("opacity", kind) && style.opacity < 1) out.opacity = style.opacity;
+  if (applies("shadow", kind)) out.shadow = style.shadow;
+  return out;
+}
+
+function setOption<K extends keyof StyleState>(key: K, value: StyleState[K]) {
+  style = { ...style, [key]: value };
+  localStorage.setItem("style", JSON.stringify(style));
+  const sel = selected();
+  if (sel) updateSelected({ [key]: value } as Partial<Shape>);
+  syncToolbar();
+}
+
+function bindSegmented<K extends keyof StyleState>(id: string, key: K, parse: (v: string) => StyleState[K]) {
+  $(id).querySelectorAll<HTMLButtonElement>("button").forEach((b) =>
+    b.addEventListener("click", () => setOption(key, parse(b.dataset.v!))),
+  );
+}
+bindSegmented("opt-fill", "fill", (v) => v === "1");
+bindSegmented("opt-ends", "doubleHead", (v) => v === "1");
+bindSegmented("opt-dashed", "dashed", (v) => v === "1");
+bindSegmented("opt-blurmode", "blurMode", (v) => v as BlurMode);
+bindSegmented("opt-zoom", "zoom", (v) => Number(v));
+const opacityInput = $("opt-opacity") as HTMLInputElement;
+opacityInput.addEventListener("input", () => {
+  style = { ...style, opacity: Number(opacityInput.value) / 100 };
+  $("opacity-value").textContent = `${opacityInput.value}%`;
+  const sel = selected();
+  if (sel) {
+    doc = { ...doc, shapes: doc.shapes.map((x) => (x.id === sel.id ? { ...x, opacity: style.opacity } : x)) };
+    draw();
+  }
+});
+opacityInput.addEventListener("change", () => {
+  localStorage.setItem("style", JSON.stringify(style));
+  if (selected()) commit();
+});
+($("opt-shadow") as HTMLInputElement).addEventListener("change", (e) =>
+  setOption("shadow", (e.target as HTMLInputElement).checked),
+);
+
+function pressSegmented(id: string, value: string) {
+  $(id).querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === value)));
+}
 
 const toolButtons = new Map<Tool, HTMLButtonElement>();
 const toolsEl = $("tools");
@@ -108,14 +201,27 @@ function syncToolbar() {
   colorButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(COLORS[i] === color)));
   const sel = selected();
   const kind = sel?.kind ?? tool;
-  const isText = kind === "text";
+  const isText = kind === "text" || kind === "callout";
   widthButtons.forEach((b, i) => {
     b.setAttribute("aria-pressed", String(i === widthIdx));
     b.innerHTML = isText
       ? `<span class="t" style="font-size:${[11, 14, 18][i]}px">A</span>`
       : `<span class="bar" style="height:${WIDTHS[i] + 1}px"></span>`;
   });
-  $("width-label").textContent = isText ? "Text size" : kind === "step" ? "Marker size" : "Thickness";
+  $("width-label").textContent = isText ? "Text size" : kind === "step" ? "Marker size" : kind === "magnify" ? "Border" : "Thickness";
+  document.querySelectorAll<HTMLElement>("#style-section [data-for]").forEach((el) => {
+    el.hidden = !applies(el.dataset.for as Opt, kind);
+  });
+  const v = (key: keyof Shape, fallback: unknown) => (sel ? (sel[key] ?? fallback) : fallback);
+  pressSegmented("opt-fill", v("fill", style.fill) ? "1" : "0");
+  pressSegmented("opt-ends", v("doubleHead", style.doubleHead) ? "1" : "0");
+  pressSegmented("opt-dashed", v("dashed", style.dashed) ? "1" : "0");
+  pressSegmented("opt-blurmode", String(v("blurMode", style.blurMode)));
+  pressSegmented("opt-zoom", String(v("zoom", style.zoom)));
+  const op = Math.round(Number(v("opacity", style.opacity)) * 100);
+  opacityInput.value = String(op);
+  $("opacity-value").textContent = `${op}%`;
+  ($("opt-shadow") as HTMLInputElement).checked = Boolean(v("shadow", sel ? kind === "arrow" || kind === "callout" : style.shadow));
   const info = TOOLS.find((t) => t.tool === (sel ? "select" : tool))!;
   $("tool-name").textContent = sel ? `Selected ${TOOLS.find((t) => t.tool === sel.kind)?.label.toLowerCase() ?? "mark"}` : info.label;
   $("tool-help").textContent = sel ? "Change its colour or size below, drag to move it, or press Delete." : info.help;
@@ -175,7 +281,7 @@ function setWidth(i: number) {
   widthIdx = i;
   localStorage.setItem("width", String(i));
   const s = selected();
-  if (s) updateSelected(s.kind === "text" ? { fontSize: fontSize() } : { width: strokeWidth() });
+  if (s) updateSelected(s.kind === "text" || s.kind === "callout" ? { fontSize: fontSize() } : { width: strokeWidth() });
   syncToolbar();
 }
 
@@ -211,6 +317,7 @@ function layout() {
   zoomLabel.textContent = `${Math.round(scale * dpr * 100)}%`;
   const size = doc.crop ?? { w: img.width, h: img.height };
   $("d-size").textContent = `${Math.round(size.w)} × ${Math.round(size.h)} px`;
+  framePreview();
   draw();
 }
 
@@ -329,19 +436,24 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
   if (tool === "text") {
-    const hit = shapeAt(doc.shapes.filter((s) => s.kind === "text"), p.x, p.y, 4 * k);
+    const hit = shapeAt(doc.shapes.filter((s) => s.kind === "text" || s.kind === "callout"), p.x, p.y, 4 * k);
     if (hit) startTextEdit(hit);
     else
-      startTextEdit({ id: newId(), kind: "text", x1: p.x, y1: p.y - fontSize() * 0.7, x2: p.x, y2: p.y, color, width: strokeWidth(), fontSize: fontSize(), text: "" });
+      startTextEdit({ id: newId(), kind: "text", x1: p.x, y1: p.y - fontSize() * 0.7, x2: p.x, y2: p.y, color, width: strokeWidth(), fontSize: fontSize(), text: "", ...styleFor("text") });
     return;
   }
   if (tool === "step") {
-    const s: Shape = { id: newId(), kind: "step", x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, width: strokeWidth(), n: nextStepNumber(doc.shapes) };
+    const s: Shape = { id: newId(), kind: "step", x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, width: strokeWidth(), n: nextStepNumber(doc.shapes), ...styleFor("step") };
     doc = { ...doc, shapes: [...doc.shapes, s] };
     commit();
     return;
   }
-  draft = { id: newId(), kind: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, width: strokeWidth() };
+  draft = { id: newId(), kind: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, width: strokeWidth(), ...styleFor(tool) };
+  if (tool === "pen") draft.points = [p.x, p.y];
+  if (tool === "callout") {
+    // While dragging, preview the pointer as a line from the target.
+    draft = { ...draft, kind: "line", dashed: true, width: Math.max(2, strokeWidth() / 2) };
+  }
   drag = { kind: "draw", sx: p.x, sy: p.y };
 });
 
@@ -357,6 +469,13 @@ canvas.addEventListener("pointermove", (e) => {
   switch (drag.kind) {
     case "draw": {
       if (!draft) return;
+      if (draft.points) {
+        const pts = draft.points;
+        if (Math.hypot(p.x - pts[pts.length - 2], p.y - pts[pts.length - 1]) >= 1.5 * k) {
+          draft = { ...draft, points: [...pts, p.x, p.y], x2: p.x, y2: p.y };
+        }
+        break;
+      }
       const q = constrain(drag.sx, drag.sy, p.x, p.y, draft.kind, e.shiftKey);
       draft = { ...draft, x2: q.x, y2: q.y };
       break;
@@ -391,6 +510,18 @@ canvas.addEventListener("pointerup", () => {
   const d = drag;
   drag = null;
   if (!d) return;
+  if (d.kind === "draw" && draft && tool === "callout") {
+    const tip = { x: draft.x1, y: draft.y1 };
+    const moved = Math.hypot(draft.x2 - draft.x1, draft.y2 - draft.y1) > 12;
+    const raw = moved ? { x: draft.x2, y: draft.y2 } : { x: tip.x + 40 * unit, y: tip.y - 70 * unit };
+    const box = { x: Math.max(0, Math.min(img.width - 160 * unit, raw.x)), y: Math.max(0, Math.min(img.height - 50 * unit, raw.y)) };
+    draft = null;
+    startTextEdit({
+      id: newId(), kind: "callout", x1: box.x, y1: box.y, x2: tip.x, y2: tip.y,
+      color, width: strokeWidth(), fontSize: fontSize(), text: "", ...styleFor("callout"),
+    });
+    return;
+  }
   if (d.kind === "draw" && draft) {
     const s = draft;
     draft = null;
@@ -419,7 +550,7 @@ canvas.addEventListener("pointerup", () => {
 canvas.addEventListener("dblclick", (e) => {
   const p = toImage(e);
   const hit = shapeAt(doc.shapes, p.x, p.y, 6 * k);
-  if (hit?.kind === "text") startTextEdit(hit);
+  if (hit?.kind === "text" || hit?.kind === "callout") startTextEdit(hit);
 });
 
 // ---------------------------------------------------------------- text editing
@@ -439,6 +570,13 @@ function startTextEdit(s: Shape) {
   textInput.style.top = `${r.top - wr.top + (s.y1 - v.y) / k}px`;
   textInput.style.font = fontFor(size);
   textInput.style.color = s.color;
+  textInput.style.background = "";
+  if (s.kind === "callout") {
+    textInput.style.left = `${r.left - wr.left + (s.x1 - v.x + 8) / k}px`;
+    textInput.style.top = `${r.top - wr.top + (s.y1 - v.y + 4) / k}px`;
+    textInput.style.background = s.color;
+    textInput.style.color = isLight(s.color) ? "#111" : "#fff";
+  }
   autosizeText();
   draw();
   requestAnimationFrame(() => textInput.focus());
@@ -453,7 +591,12 @@ function autosizeText() {
 
 function finishTextEdit() {
   if (!textEditing) return;
-  const s = { ...textEditing, text: textInput.value.replace(/\s+$/, "") };
+  let s = { ...textEditing, text: textInput.value.replace(/\s+$/, "") };
+  if (s.kind === "callout") {
+    // Keep the bubble inside the picture.
+    const b = calloutBox(s);
+    s = { ...s, x1: Math.max(0, Math.min(img.width - b.w, s.x1)), y1: Math.max(0, Math.min(img.height - b.h, s.y1)) };
+  }
   textEditing = null;
   textInput.hidden = true;
   const others = doc.shapes.filter((x) => x.id !== s.id);
@@ -546,6 +689,7 @@ function undo() {
   doc = d;
   selectedId = null;
   scheduleSave();
+  syncFrame();
   layout();
   syncToolbar();
 }
@@ -555,6 +699,7 @@ function redo() {
   doc = d;
   selectedId = null;
   scheduleSave();
+  syncFrame();
   layout();
   syncToolbar();
 }
@@ -577,6 +722,209 @@ $("front").addEventListener("click", () => {
   commit();
 });
 
+function duplicateSelected() {
+  const s = selected();
+  if (!s) return;
+  const copy = duplicateShape(s, 16 * unit);
+  doc = { ...doc, shapes: [...doc.shapes, copy] };
+  selectedId = copy.id;
+  commit();
+}
+$("duplicate").addEventListener("click", duplicateSelected);
+
+// ---------------------------------------------------------------- Smart Redact
+
+const originalBlob = () => api.readOriginal(id).then((b) => new Blob([b], { type: "image/png" }));
+let findings: Finding[] = [];
+
+async function scanForPrivateInfo() {
+  const btn = $("redact-scan") as HTMLButtonElement;
+  const results = $("redact-results");
+  btn.disabled = true;
+  btn.lastChild!.textContent = "Reading the image…";
+  try {
+    const lines = await recognizeLines(await originalBlob());
+    // Skip anything already hidden by a blur.
+    const blurs = doc.shapes.filter((s) => s.kind === "blur").map((s) => normRect(s.x1, s.y1, s.x2, s.y2));
+    const covered = (r: Rect) =>
+      blurs.some((b) => r.x >= b.x - 2 && r.y >= b.y - 2 && r.x + r.w <= b.x + b.w + 2 && r.y + r.h <= b.y + b.h + 2);
+    findings = findSensitive(lines, 3 * unit).filter((f) => !covered(f.rect));
+    renderFindings();
+  } catch (err) {
+    toast(`Couldn't read the image: ${err}`, false);
+  } finally {
+    btn.disabled = false;
+    btn.lastChild!.textContent = "Find private info";
+  }
+  results.hidden = false;
+}
+
+function renderFindings() {
+  const results = $("redact-results");
+  results.replaceChildren();
+  if (!findings.length) {
+    const p = document.createElement("div");
+    p.className = "muted small";
+    p.textContent = "Nothing private found. You can still hide anything by hand with the Blur tool.";
+    results.append(p);
+    return;
+  }
+  const counts = new Map<FindingKind, number>();
+  for (const f of findings) counts.set(f.kind, (counts.get(f.kind) ?? 0) + 1);
+  for (const [kind, n] of counts) {
+    const row = document.createElement("label");
+    row.className = "found";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = true;
+    box.dataset.kind = kind;
+    const name = document.createElement("span");
+    name.textContent = KIND_LABELS[kind];
+    const count = document.createElement("span");
+    count.className = "n";
+    count.textContent = String(n);
+    row.append(box, name, count);
+    results.append(row);
+  }
+  const apply = document.createElement("button");
+  apply.className = "primary full";
+  apply.textContent = `Hide ${findings.length} item${findings.length === 1 ? "" : "s"}`;
+  apply.addEventListener("click", () => {
+    const kinds = new Set(
+      [...results.querySelectorAll<HTMLInputElement>("input[data-kind]")].filter((b) => b.checked).map((b) => b.dataset.kind),
+    );
+    const chosen = findings.filter((f) => kinds.has(f.kind));
+    if (!chosen.length) return;
+    const shapes: Shape[] = chosen.map((f) => ({
+      id: newId(), kind: "blur", x1: f.rect.x, y1: f.rect.y, x2: f.rect.x + f.rect.w, y2: f.rect.y + f.rect.h,
+      color, width: strokeWidth(), blurMode: style.blurMode,
+    }));
+    // Blurs go underneath the other marks so arrows stay visible.
+    doc = { ...doc, shapes: [...shapes, ...doc.shapes] };
+    commit();
+    toast(`Hid ${chosen.length} item${chosen.length === 1 ? "" : "s"}`);
+    findings = [];
+    results.hidden = true;
+  });
+  results.append(apply);
+}
+$("redact-scan").addEventListener("click", () => void scanForPrivateInfo());
+
+$("copy-text").addEventListener("click", async () => {
+  const btn = $("copy-text") as HTMLButtonElement;
+  btn.disabled = true;
+  btn.lastChild!.textContent = "Reading the image…";
+  try {
+    const text = await recognizeText(await originalBlob());
+    if (!text) toast("No text found in this capture", false);
+    else {
+      await api.copyText(text);
+      toast(`Copied ${text.split(/\s+/).length} words`);
+    }
+  } catch (err) {
+    toast(`Couldn't read the image: ${err}`, false);
+  } finally {
+    btn.disabled = false;
+    btn.lastChild!.textContent = "Copy all text";
+  }
+});
+
+// ---------------------------------------------------------------- export style
+
+const bgEl = $("bg-swatches");
+const bgButtons = Object.entries(BACKGROUNDS).map(([name, stops]) => {
+  const b = document.createElement("button");
+  b.className = "bg-swatch" + (name === "none" ? " none" : "");
+  b.setAttribute("aria-label", name === "none" ? "No background" : `${name} background`);
+  if (name === "none") b.textContent = "None";
+  else b.style.background = `linear-gradient(135deg, ${stops[0]}, ${stops[1]})`;
+  b.dataset.bg = name;
+  b.addEventListener("click", () => setFrame(name === "none" ? null : { ...(doc.frame ?? defaultFrame()), background: name }));
+  bgEl.append(b);
+  return b;
+});
+const defaultFrame = (): Frame => ({ padding: 48 * unit, background: "ocean", radius: 10 * unit, shadow: true });
+const padInput = $("frame-pad") as HTMLInputElement;
+const radiusInput = $("frame-radius") as HTMLInputElement;
+const frameShadow = $("frame-shadow") as HTMLInputElement;
+
+function setFrame(f: Frame | null, record = true) {
+  doc = { ...doc, frame: f };
+  if (record) {
+    history.push(doc);
+    scheduleSave();
+  }
+  syncFrame();
+  layout();
+}
+function syncFrame() {
+  const f = doc.frame;
+  bgButtons.forEach((b) => b.setAttribute("aria-pressed", String((f?.background ?? "none") === b.dataset.bg)));
+  $("frame-controls").hidden = !f;
+  if (!f) return;
+  padInput.value = String(Math.round(f.padding / unit));
+  radiusInput.value = String(Math.round(f.radius / unit));
+  frameShadow.checked = f.shadow;
+  $("pad-value").textContent = `${padInput.value}px`;
+  $("radius-value").textContent = `${radiusInput.value}px`;
+}
+padInput.addEventListener("input", () => doc.frame && setFrame({ ...doc.frame, padding: Number(padInput.value) * unit }, false));
+radiusInput.addEventListener("input", () => doc.frame && setFrame({ ...doc.frame, radius: Number(radiusInput.value) * unit }, false));
+for (const el of [padInput, radiusInput]) el.addEventListener("change", () => setFrame(doc.frame ?? null));
+frameShadow.addEventListener("change", () => doc.frame && setFrame({ ...doc.frame, shadow: frameShadow.checked }));
+
+/** Shows the export style around the canvas with CSS, matching the export. */
+function framePreview() {
+  const f = tool === "crop" ? null : doc.frame;
+  wrap.classList.toggle("framed", Boolean(f));
+  if (!f) {
+    wrap.style.background = "";
+    wrap.style.padding = "";
+    canvas.style.borderRadius = "";
+    canvas.style.boxShadow = "";
+    return;
+  }
+  const stops = BACKGROUNDS[f.background] ?? [];
+  wrap.style.background = stops.length ? `linear-gradient(135deg, ${stops[0]}, ${stops[1]})` : "";
+  wrap.style.padding = `${Math.max(0, f.padding / k)}px`;
+  canvas.style.borderRadius = `${f.radius / k}px`;
+  canvas.style.boxShadow = f.shadow ? `0 ${Math.min(20, f.padding * 0.25) / k}px ${Math.min(60, f.padding * 0.8) / k}px rgba(0,0,0,.35)` : "none";
+}
+
+// ---------------------------------------------------------------- shortcuts sheet
+
+const SHEET: [string, [string, string][]][] = [
+  ["Tools", TOOLS.map((t) => [t.label, t.key] as [string, string])],
+  ["Edit", [["Undo", "Ctrl+Z"], ["Redo", "Ctrl+Shift+Z"], ["Duplicate", "Ctrl+D"], ["Delete mark", "Delete"], ["Nudge", "Arrow keys"], ["Nudge further", "Shift+Arrows"], ["Straight lines, squares", "Hold Shift"], ["Finish text", "Ctrl+Enter"]]],
+  ["View and export", [["Zoom in / out", "Ctrl+= / Ctrl+−"], ["Fit to window", "Ctrl+0"], ["Actual size", "Ctrl+1"], ["Copy image", "Ctrl+C"], ["Save as", "Ctrl+S"], ["This list", "?"]]],
+];
+function openSheet() {
+  const body = $("sheet-body");
+  body.replaceChildren();
+  const mac = /Mac/i.test(navigator.platform);
+  for (const [title, rows] of SHEET) {
+    const h = document.createElement("h4");
+    h.textContent = title;
+    body.append(h);
+    for (const [label, key] of rows) {
+      const row = document.createElement("div");
+      row.className = "k";
+      const l = document.createElement("span");
+      l.textContent = label;
+      const kb = document.createElement("kbd");
+      kb.textContent = mac ? key.replace(/Ctrl\+/g, "⌘").replace(/Shift\+/g, "⇧") : key;
+      row.append(l, kb);
+      body.append(row);
+    }
+  }
+  $("sheet").hidden = false;
+}
+$("shortcuts").addEventListener("click", openSheet);
+$("sheet-close").addEventListener("click", () => ($("sheet").hidden = true));
+$("sheet").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) $("sheet").hidden = true;
+});
+
 document.getElementById("clear-crop")!.addEventListener("click", () => {
   doc = { ...doc, crop: null };
   history.push(doc);
@@ -595,6 +943,13 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     if (e.shiftKey) redo();
     else undo();
+  } else if (mod && key === "d") {
+    e.preventDefault();
+    duplicateSelected();
+  } else if (e.key === "?") {
+    openSheet();
+  } else if (e.key === "Escape" && !$("sheet").hidden) {
+    $("sheet").hidden = true;
   } else if (mod && key === "y") {
     e.preventDefault();
     redo();
@@ -664,6 +1019,7 @@ async function start() {
     saveState.textContent = isEmpty(doc) ? "" : "Saved to library";
     void getCurrentWindow().setTitle(`${title} · Framecap`);
     syncToolbar();
+    syncFrame();
     layout();
     canvas.tabIndex = 0;
     canvas.focus();

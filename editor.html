@@ -23,6 +23,7 @@
       <div class="doc-title" id="doc-title"></div>
       <div class="cluster">
         <span class="save-state muted" id="save-state"></span>
+        <button id="shortcuts" class="ghost icon-only" data-tip="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><span data-icon="keyboard"></span></button>
         <button id="saveas" data-tip="Save as a PNG or JPEG file (Ctrl+S)"><span data-icon="save"></span>Save as…</button>
         <button id="copy" class="primary" data-tip="Copy the finished image (Ctrl+C)"><span data-icon="copy"></span>Copy</button>
       </div>
@@ -42,14 +43,52 @@
         <section id="style-section">
           <h3 id="tool-name">Arrow</h3>
           <p class="muted small" id="tool-help"></p>
-          <div class="field">
+          <div class="field" data-for="color">
             <div class="label">Colour</div>
             <div class="swatches" id="colors"></div>
           </div>
-          <div class="field">
+          <div class="field" data-for="width">
             <div class="label" id="width-label">Thickness</div>
             <div class="segmented" id="widths"></div>
           </div>
+          <div class="field" data-for="fill">
+            <div class="label">Style</div>
+            <div class="segmented two" id="opt-fill">
+              <button data-v="0">Outline</button><button data-v="1">Filled</button>
+            </div>
+          </div>
+          <div class="field" data-for="ends">
+            <div class="label">Ends</div>
+            <div class="segmented two" id="opt-ends">
+              <button data-v="0" aria-label="One arrowhead">⟶</button><button data-v="1" aria-label="Arrowheads on both ends">⟷</button>
+            </div>
+          </div>
+          <div class="field" data-for="dashed">
+            <div class="label">Line</div>
+            <div class="segmented two" id="opt-dashed">
+              <button data-v="0">Solid</button><button data-v="1">Dashed</button>
+            </div>
+          </div>
+          <div class="field" data-for="blurmode">
+            <div class="label">Hide with</div>
+            <div class="segmented" id="opt-blurmode">
+              <button data-v="pixelate">Pixelate</button><button data-v="blur">Blur</button><button data-v="redact">Black bar</button>
+            </div>
+          </div>
+          <div class="field" data-for="zoom">
+            <div class="label">Magnification</div>
+            <div class="segmented" id="opt-zoom">
+              <button data-v="1.5">1.5×</button><button data-v="2">2×</button><button data-v="3">3×</button>
+            </div>
+          </div>
+          <div class="field" data-for="opacity">
+            <div class="label">Opacity <span class="muted" id="opacity-value"></span></div>
+            <input type="range" id="opt-opacity" min="20" max="100" step="5" />
+          </div>
+          <label class="field toggle-row" data-for="shadow">
+            <span>Drop shadow</span>
+            <span class="switch"><input type="checkbox" id="opt-shadow" /><span></span></span>
+          </label>
         </section>
         <section id="crop-section" hidden>
           <h3>Crop</h3>
@@ -57,13 +96,42 @@
           <button id="clear-crop" class="full">Remove crop</button>
         </section>
         <section id="selection-section" hidden>
-          <h3>Selected</h3>
           <div class="btn-row">
-            <button id="front">Bring to front</button>
-            <button id="delete-shape" class="danger-text"><span data-icon="trash"></span>Delete</button>
+            <button id="duplicate" data-tip="Ctrl+D">Duplicate</button>
+            <button id="front">To front</button>
+            <button id="delete-shape" class="danger-text" aria-label="Delete" data-tip="Delete"><span data-icon="trash"></span></button>
           </div>
         </section>
-        <div class="spacer"></div>
+
+        <section class="smart">
+          <h3><span data-icon="shield"></span>Smart Redact</h3>
+          <p class="muted small">Find emails, phone and card numbers, IP addresses and keys, and hide them in one click.</p>
+          <button id="redact-scan" class="full"><span data-icon="sparkle"></span>Find private info</button>
+          <div id="redact-results" hidden></div>
+        </section>
+
+        <section>
+          <h3>Text in this capture</h3>
+          <p class="muted small">Read every word in the image and copy it.</p>
+          <button id="copy-text" class="full"><span data-icon="text_search"></span>Copy all text</button>
+        </section>
+
+        <section>
+          <h3>Export style</h3>
+          <p class="muted small">Add a background, padding, rounded corners and a shadow, ready for docs and slides.</p>
+          <div class="field">
+            <div class="label">Background</div>
+            <div class="bg-swatches" id="bg-swatches"></div>
+          </div>
+          <div class="field" id="frame-controls">
+            <div class="label">Padding <span class="muted" id="pad-value"></span></div>
+            <input type="range" id="frame-pad" min="0" max="160" step="4" />
+            <div class="label">Corners <span class="muted" id="radius-value"></span></div>
+            <input type="range" id="frame-radius" min="0" max="40" step="2" />
+            <label class="toggle-row"><span>Shadow</span><span class="switch"><input type="checkbox" id="frame-shadow" /><span></span></span></label>
+          </div>
+        </section>
+
         <section class="details">
           <h3>Details</h3>
           <dl>
@@ -73,6 +141,12 @@
           </dl>
         </section>
       </aside>
+    </div>
+    <div class="modal-backdrop" id="sheet" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <header><h2 id="sheet-title">Keyboard shortcuts</h2><button class="ghost icon-only" id="sheet-close" aria-label="Close"><span data-icon="close"></span></button></header>
+        <div class="modal-body sheet" id="sheet-body"></div>
+      </div>
     </div>
     <div id="toast" role="status" aria-live="polite"></div>
   </body>
