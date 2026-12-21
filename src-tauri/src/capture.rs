@@ -29,6 +29,37 @@ pub struct FrozenScreen {
     pub logical: Rect,
     /// Visible windows on this monitor, front to back, in image pixels.
     pub windows: Vec<WindowHit>,
+    /// Where to find this monitor again, for scrolling capture.
+    pub screen: ScreenRef,
+}
+
+/// Enough about a monitor to capture it again and to turn image pixels into
+/// desktop coordinates for the mouse.
+#[derive(Debug, Clone, Copy)]
+pub struct ScreenRef {
+    pub monitor_id: u32,
+    /// The monitor's origin in xcap's units (points on macOS, pixels elsewhere).
+    pub origin: (f64, f64),
+    /// Image pixels per xcap unit.
+    pub ratio: (f64, f64),
+}
+
+impl ScreenRef {
+    /// Desktop coordinates of an image pixel, as the mouse sees them.
+    pub fn to_desktop(self, x: f64, y: f64) -> (i32, i32) {
+        ((self.origin.0 + x / self.ratio.0).round() as i32, (self.origin.1 + y / self.ratio.1).round() as i32)
+    }
+
+    /// A fresh screenshot of the monitor, cropped to `rect` (image pixels).
+    pub fn grab(&self, rect: Rect) -> Result<RgbaImage, String> {
+        let monitor = Monitor::all()
+            .map_err(err)?
+            .into_iter()
+            .find(|m| m.id().ok() == Some(self.monitor_id))
+            .ok_or("The screen is no longer connected")?;
+        let image = monitor.capture_image().map_err(err)?;
+        crop_px(&image, rect).ok_or_else(|| "The selected area is off the screen".to_string())
+    }
 }
 
 /// Which coordinate space xcap reports in. macOS uses points (logical);
@@ -126,10 +157,12 @@ pub fn freeze_monitor_at(
         }
     }
 
+    let screen = ScreenRef { monitor_id: monitor.id().unwrap_or(0), origin: (mx, my), ratio: (rx, ry) };
     Ok(FrozenScreen {
         image,
         logical,
         windows,
+        screen,
     })
 }
 

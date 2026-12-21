@@ -27,8 +27,11 @@ export interface WindowHit {
   title: string;
 }
 
+export type CaptureMode = "region" | "fullscreen" | "text" | "scroll";
+
 export interface OverlayData {
   imagePath: string;
+  mode: CaptureMode;
   width: number;
   height: number;
   windows: WindowHit[];
@@ -64,14 +67,15 @@ export const api = {
   openCapture: (id: string) => invoke<void>("open_capture", { id }),
   openLibrary: () => invoke<void>("open_library"),
   switchCapture: (id: string) => invoke<void>("switch_capture", { id }),
-  startCapture: (mode: "region" | "fullscreen", delay?: number) =>
+  startCapture: (mode: CaptureMode, delay?: number) =>
     invoke<void>("start_capture", { mode, delay: delay ?? null }),
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (s: Settings) => invoke<Settings>("set_settings", { new: s }),
   getLaunchAtLogin: () => invoke<boolean>("get_launch_at_login"),
   setLaunchAtLogin: (enabled: boolean) => invoke<boolean>("set_launch_at_login", { enabled }),
   openDataFolder: () => invoke<void>("open_data_folder"),
-  getShortcuts: () => invoke<{ region: string; fullScreen: string; library: string }>("get_shortcuts"),
+  getShortcuts: () => invoke<{ region: string; fullScreen: string; library: string; text: string; scroll: string }>("get_shortcuts"),
+  scrollControl: (action: "done" | "cancel") => invoke<void>("scroll_control", { action }),
   getOverlay: (token: string) => invoke<OverlayData>("get_overlay", { token }),
   finishRegion: (token: string, rect: WindowHit["rect"] | null) =>
     invoke<string>("finish_region", { token, rect }),

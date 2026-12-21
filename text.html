@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Grab Text · Framecap</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/text.css" />
+    <script type="module" src="/src/text.ts"></script>
+  </head>
+  <body class="grab">
+    <header>
+      <span data-icon="grab_text" class="badge"></span>
+      <div class="titles">
+        <h1>Grab text</h1>
+        <p id="status" class="muted">Reading the text…</p>
+      </div>
+      <button id="copy" class="primary" disabled><span data-icon="copy"></span>Copy text</button>
+    </header>
+    <div class="preview"><img id="source" alt="The area you selected" /></div>
+    <label class="label" for="text">Text <span class="muted">· you can edit it before copying</span></label>
+    <textarea id="text" spellcheck="false" placeholder="Reading…"></textarea>
+    <footer>
+      <label class="check"><input type="checkbox" id="join" /> Join lines into paragraphs</label>
+      <span class="grow"></span>
+      <button id="again"><span data-icon="area"></span>Grab more</button>
+      <button id="close" class="ghost">Close</button>
+    </footer>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

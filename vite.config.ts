@@ -12,6 +12,8 @@ export default defineConfig(() => ({
         library: "index.html",
         overlay: "overlay.html",
         editor: "editor.html",
+        text: "text.html",
+        scroll: "scroll.html",
       },
     },
   },

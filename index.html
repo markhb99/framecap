@@ -19,7 +19,9 @@
         <div class="capture-modes" role="group" aria-label="Capture modes">
           <button id="mode-window" class="mode" data-tip="Click any window to capture it"><span data-icon="window"></span>Window</button>
           <button id="capture-full" class="mode"><span data-icon="screen"></span>Screen</button>
-          <button id="mode-timer" class="mode" aria-haspopup="menu"><span data-icon="timer"></span><span id="timer-label">Timer</span></button>
+          <button id="mode-scroll" class="mode"><span data-icon="scroll"></span>Scrolling</button>
+          <button id="mode-text" class="mode wide"><span data-icon="grab_text"></span>Grab text</button>
+          <button id="mode-timer" class="mode wide" aria-haspopup="menu"><span data-icon="timer"></span><span id="timer-label">Timer</span></button>
         </div>
         <div id="timer-menu" class="menu" role="menu" hidden>
           <div class="menu-title">Capture after a delay</div>
@@ -94,6 +96,8 @@
           <h3>Hotkeys</h3>
           <div class="row"><div>Capture an area or window</div><kbd id="set-kbd-region"></kbd></div>
           <div class="row"><div>Capture the full screen</div><kbd id="set-kbd-full"></kbd></div>
+          <div class="row"><div>Scrolling capture</div><kbd id="set-kbd-scroll"></kbd></div>
+          <div class="row"><div>Grab text</div><kbd id="set-kbd-text"></kbd></div>
           <div class="row"><div>Open this library from anywhere</div><kbd id="set-kbd-lib"></kbd></div>
           <div class="row"><div>While selecting</div><span class="muted small">Click a window to take it · Enter for the full screen · Esc to cancel</span></div>
         </div>

@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { api, fileUrl, hydrateIcons, prettyShortcut, toast, type CaptureMeta, type Settings } from "./ipc.ts";
+import { api, fileUrl, hydrateIcons, prettyShortcut, toast, type CaptureMeta, type CaptureMode, type Settings } from "./ipc.ts";
 import { icon } from "./icons.ts";
 import { runOcrQueue } from "./ocr.ts";
 
@@ -294,10 +294,12 @@ search.addEventListener("input", () => {
   }, 120);
 });
 
-const capture = (mode: "region" | "fullscreen", delay?: number) => void api.startCapture(mode, delay);
+const capture = (mode: CaptureMode, delay?: number) => void api.startCapture(mode, delay);
 $("capture-region").addEventListener("click", () => capture("region"));
 $("mode-window").addEventListener("click", () => capture("region"));
 $("capture-full").addEventListener("click", () => capture("fullscreen"));
+$("mode-scroll").addEventListener("click", () => capture("scroll"));
+$("mode-text").addEventListener("click", () => capture("text"));
 $("empty-capture").addEventListener("click", () => capture("region"));
 
 const timerMenu = $("timer-menu");
@@ -440,6 +442,12 @@ async function start() {
   $("set-kbd-full").textContent = fullKey;
   const libKey = prettyShortcut(s.library);
   $("set-kbd-lib").textContent = libKey;
+  const scrollKey = prettyShortcut(s.scroll);
+  const textKey = prettyShortcut(s.text);
+  $("set-kbd-scroll").textContent = scrollKey;
+  $("set-kbd-text").textContent = textKey;
+  $("mode-scroll").dataset.tip = `Capture a long page by scrolling it (${scrollKey})`;
+  $("mode-text").dataset.tip = `Select an area and copy its words (${textKey})`;
   $("capture-full").dataset.tip = `Capture the whole screen (${fullKey})`;
   $("capture-region").dataset.tip = "Drag to select an area, or click a window";
   $("hotkey-hint").textContent = `${regionKey} area or window · ${fullKey} full screen · ${libKey} library`;

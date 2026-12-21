@@ -1,0 +1,29 @@
+html, body.sbar { height: 100%; margin: 0; overflow: hidden; }
+body.sbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 14px;
+  box-sizing: border-box;
+  background: #17181c;
+  color: #f2f3f5;
+  border: 1px solid #ffb000;
+  border-radius: 10px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sbar .pulse {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: #ffb000;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse { 50% { opacity: 0.3; transform: scale(0.8); } }
+.sbar .msg { flex: 1; min-width: 0; line-height: 1.25; }
+.sbar #title { font-size: 13px; font-weight: 600; }
+.sbar #sub { font-size: 11.5px; color: #a6a9b2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sbar button { height: 32px; }
+.sbar button.ghost { color: #d4d6dc; }
+.sbar button.ghost:hover { background: #2a2c32; }

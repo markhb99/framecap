@@ -212,6 +212,8 @@ addEventListener("resize", () => {
 async function start() {
   try {
     const data = await api.getOverlay(token);
+    if (data.mode === "text") hint.textContent = "Grab text: drag over the words you want · Click a window · Esc to cancel";
+    if (data.mode === "scroll") hint.textContent = "Scrolling capture: drag over the part that scrolls, or click a window · Esc to cancel";
     img.src = fileUrl(data.imagePath);
     await img.decode().catch(() => undefined);
     pxRects = data.windows.map((w) => w.rect);

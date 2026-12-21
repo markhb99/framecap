@@ -1,6 +1,8 @@
 mod capture;
 mod library;
 mod settings;
+mod scroll;
+mod stitch;
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -24,14 +26,18 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 pub const REGION_SHORTCUT: &str = "CommandOrControl+Shift+1";
 pub const FULLSCREEN_SHORTCUT: &str = "CommandOrControl+Shift+2";
 pub const LIBRARY_SHORTCUT: &str = "CommandOrControl+Alt+L";
+pub const TEXT_SHORTCUT: &str = "CommandOrControl+Alt+T";
+pub const SCROLL_SHORTCUT: &str = "CommandOrControl+Alt+S";
 
 struct AppState {
     library: Mutex<Library>,
-    frozen: Mutex<HashMap<String, FrozenScreen>>,
+    frozen: Mutex<HashMap<String, (Mode, FrozenScreen)>>,
     cache_dir: PathBuf,
     data_dir: PathBuf,
     settings: Mutex<Settings>,
     capturing: std::sync::atomic::AtomicBool,
+    /// What the person asked a running scrolling capture to do.
+    scroll_ctl: std::sync::atomic::AtomicU8,
 }
 
 fn settings(app: &AppHandle) -> Settings {
@@ -62,10 +68,34 @@ fn encode_png(img: &RgbaImage) -> CmdResult<Vec<u8>> {
 
 // ---------------------------------------------------------------- capture flow
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Mode {
     Region,
     FullScreen,
+    /// Select an area and copy the words in it.
+    Text,
+    /// Select an area, then scroll it and stitch the frames together.
+    Scroll,
+}
+
+impl Mode {
+    fn parse(s: &str) -> Mode {
+        match s {
+            "fullscreen" => Mode::FullScreen,
+            "text" => Mode::Text,
+            "scroll" => Mode::Scroll,
+            _ => Mode::Region,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Region => "region",
+            Mode::FullScreen => "fullscreen",
+            Mode::Text => "text",
+            Mode::Scroll => "scroll",
+        }
+    }
 }
 
 /// Freezes the monitor under the cursor. Region mode then shows the overlay;
@@ -74,7 +104,8 @@ enum Mode {
 fn begin_capture(app: &AppHandle, mode: Mode, delay: Option<u32>) {
     use std::sync::atomic::Ordering;
     let state = app.state::<AppState>();
-    if app.get_webview_window("overlay").is_some() || state.capturing.swap(true, Ordering::SeqCst) {
+    let busy = app.get_webview_window("overlay").is_some() || app.get_webview_window(scroll::BAR_LABEL).is_some();
+    if busy || state.capturing.swap(true, Ordering::SeqCst) {
         return;
     }
     let delay = delay.unwrap_or_else(|| settings(app).capture_delay);
@@ -149,13 +180,13 @@ fn run_capture(app: &AppHandle, mode: Mode) -> CmdResult<()> {
             let id = store_capture(app, &frozen.image, "", "")?;
             after_capture(app, &id, &frozen.image)?;
         }
-        Mode::Region => {
+        Mode::Region | Mode::Text | Mode::Scroll => {
             let token = uuid::Uuid::new_v4().to_string();
             std::fs::create_dir_all(&state.cache_dir).map_err(e)?;
             let png = encode_png(&frozen.image)?;
             std::fs::write(state.cache_dir.join(format!("frozen-{token}.png")), png).map_err(e)?;
             let logical = frozen.logical;
-            state.frozen.lock().unwrap().insert(token.clone(), frozen);
+            state.frozen.lock().unwrap().insert(token.clone(), (mode, frozen));
             open_overlay(app, &token, logical)?;
         }
     }
@@ -254,6 +285,7 @@ fn show_library(app: &AppHandle) {
 #[serde(rename_all = "camelCase")]
 struct OverlayData {
     image_path: String,
+    mode: &'static str,
     width: f64,
     height: f64,
     windows: Vec<WindowHit>,
@@ -262,8 +294,9 @@ struct OverlayData {
 #[tauri::command]
 fn get_overlay(token: String, state: tauri::State<'_, AppState>) -> CmdResult<OverlayData> {
     let frozen = state.frozen.lock().unwrap();
-    let f = frozen.get(&token).ok_or("This capture has expired")?;
+    let (mode, f) = frozen.get(&token).ok_or("This capture has expired")?;
     Ok(OverlayData {
+        mode: mode.name(),
         image_path: state
             .cache_dir
             .join(format!("frozen-{token}.png"))
@@ -275,7 +308,7 @@ fn get_overlay(token: String, state: tauri::State<'_, AppState>) -> CmdResult<Ov
     })
 }
 
-fn discard_frozen(app: &AppHandle, token: &str) -> Option<FrozenScreen> {
+fn discard_frozen(app: &AppHandle, token: &str) -> Option<(Mode, FrozenScreen)> {
     let state = app.state::<AppState>();
     let _ = std::fs::remove_file(state.cache_dir.join(format!("frozen-{token}.png")));
     if let Some(w) = app.get_webview_window("overlay") {
@@ -294,10 +327,14 @@ fn cancel_region(app: AppHandle, token: String) {
 #[tauri::command]
 async fn finish_region(app: AppHandle, token: String, rect: Option<Rect>) -> CmdResult<String> {
     // `rect` is in image pixels; none means the whole screen.
-    let frozen = discard_frozen(&app, &token).ok_or("This capture has expired")?;
+    let (mode, frozen) = discard_frozen(&app, &token).ok_or("This capture has expired")?;
     let (w, h) = (frozen.image.width() as f64, frozen.image.height() as f64);
     let rect = rect.unwrap_or(Rect { x: 0.0, y: 0.0, w, h });
     let img = capture::crop_px(&frozen.image, rect).ok_or("The selected area is empty")?;
+    if mode == Mode::Text {
+        open_grab_text(&app, &img)?;
+        return Ok(String::new());
+    }
     // Credit the front-most window under the centre of the selection.
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     let source = frozen.windows.iter().find(|wh| {
@@ -305,9 +342,46 @@ async fn finish_region(app: AppHandle, token: String, rect: Option<Rect>) -> Cmd
         cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h
     });
     let (source_app, title) = source.map(|s| (s.app.as_str(), s.title.as_str())).unwrap_or(("", ""));
+    if mode == Mode::Scroll {
+        let clipped = capture::clip_rect(rect, w, h).ok_or("The selected area is empty")?;
+        scroll::start(&app, &frozen, clipped, source_app.to_string(), title.to_string());
+        return Ok(String::new());
+    }
     let id = store_capture(&app, &img, source_app, title)?;
     after_capture(&app, &id, &img)?;
     Ok(id)
+}
+
+/// Shows the Grab Text window, which reads the words in `img`.
+fn open_grab_text(app: &AppHandle, img: &RgbaImage) -> CmdResult<()> {
+    let state = app.state::<AppState>();
+    std::fs::create_dir_all(&state.cache_dir).map_err(e)?;
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let path = state.cache_dir.join(format!("grab-{id}.png"));
+    std::fs::write(&path, encode_png(img)?).map_err(e)?;
+    let arg = percent_encode(&path.to_string_lossy());
+    let url = WebviewUrl::App(format!("text.html?img={arg}").into());
+    WebviewWindowBuilder::new(app, format!("text-{id}"), url)
+        .title("Grab Text · Framecap")
+        .inner_size(620.0, 560.0)
+        .min_inner_size(420.0, 360.0)
+        .center()
+        .focused(true)
+        .build()
+        .map_err(e)?;
+    Ok(())
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// Starts a capture from a button. The calling window hides first so it
@@ -327,7 +401,7 @@ async fn start_capture(
         let _ = window.hide();
     }
     std::thread::sleep(Duration::from_millis(300));
-    begin_capture(&app, if mode == "fullscreen" { Mode::FullScreen } else { Mode::Region }, delay);
+    begin_capture(&app, Mode::parse(&mode), delay);
     Ok(())
 }
 
@@ -542,6 +616,15 @@ struct Shortcuts {
     region: &'static str,
     full_screen: &'static str,
     library: &'static str,
+    text: &'static str,
+    scroll: &'static str,
+}
+
+/// The Done and Cancel buttons of a scrolling capture.
+#[tauri::command]
+fn scroll_control(app: AppHandle, action: String) {
+    let v = if action == "cancel" { scroll::CANCEL } else { scroll::DONE };
+    app.state::<AppState>().scroll_ctl.store(v, std::sync::atomic::Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -550,6 +633,8 @@ fn get_shortcuts() -> Shortcuts {
         region: REGION_SHORTCUT,
         full_screen: FULLSCREEN_SHORTCUT,
         library: LIBRARY_SHORTCUT,
+        text: TEXT_SHORTCUT,
+        scroll: SCROLL_SHORTCUT,
     }
 }
 
@@ -576,13 +661,15 @@ fn percent_decode(s: &str) -> String {
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let region = MenuItem::with_id(app, "region", "Capture area or window", true, Some(REGION_SHORTCUT))?;
     let full = MenuItem::with_id(app, "fullscreen", "Capture full screen", true, Some(FULLSCREEN_SHORTCUT))?;
+    let scrolling = MenuItem::with_id(app, "scroll", "Scrolling capture", true, Some(SCROLL_SHORTCUT))?;
+    let text = MenuItem::with_id(app, "text", "Grab text", true, Some(TEXT_SHORTCUT))?;
     let delayed = MenuItem::with_id(app, "region-delay", "Capture area in 5 seconds", true, None::<&str>)?;
     let library = MenuItem::with_id(app, "library", "Open Framecap", true, None::<&str>)?;
     let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Framecap", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&region, &full, &delayed, &sep1, &library, &prefs, &sep2, &quit])?;
+    let menu = Menu::with_items(app, &[&region, &full, &scrolling, &text, &delayed, &sep1, &library, &prefs, &sep2, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Framecap")
         .menu(&menu)
@@ -590,6 +677,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "region" => begin_capture(app, Mode::Region, None),
             "fullscreen" => begin_capture(app, Mode::FullScreen, None),
+            "scroll" => begin_capture(app, Mode::Scroll, None),
+            "text" => begin_capture(app, Mode::Text, None),
             "region-delay" => begin_capture(app, Mode::Region, Some(5)),
             "library" => show_library(app),
             "settings" => {
@@ -637,8 +726,14 @@ pub fn run() {
                         return;
                     }
                     let s = shortcut.into_string().to_lowercase();
-                    if s.ends_with("keyl") || s.ends_with("+l") {
+                    if s == "escape" {
+                        scroll::escape(app);
+                    } else if s.ends_with("keyl") || s.ends_with("+l") {
                         show_library(app);
+                    } else if s.ends_with("keyt") || s.ends_with("+t") {
+                        begin_capture(app, Mode::Text, None);
+                    } else if s.ends_with("keys") || s.ends_with("+s") {
+                        begin_capture(app, Mode::Scroll, None);
                     } else if s.contains("digit2") || s.contains("+2") {
                         begin_capture(app, Mode::FullScreen, None);
                     } else {
@@ -650,6 +745,14 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let cache_dir = app.path().app_cache_dir()?;
+            // Grab Text images are only needed while their window is open.
+            if let Ok(dir) = std::fs::read_dir(&cache_dir) {
+                for f in dir.flatten() {
+                    if f.file_name().to_string_lossy().starts_with("grab-") {
+                        let _ = std::fs::remove_file(f.path());
+                    }
+                }
+            }
             let library = Library::open(&data_dir).map_err(|err| format!("Could not open the library: {err}"))?;
             let prefs = settings::load(&data_dir);
             let start_hidden = std::env::args().any(|a| a == "--minimized") || !prefs.show_library_on_start;
@@ -660,6 +763,7 @@ pub fn run() {
                 data_dir: data_dir.clone(),
                 settings: Mutex::new(prefs),
                 capturing: std::sync::atomic::AtomicBool::new(false),
+                scroll_ctl: std::sync::atomic::AtomicU8::new(0),
             });
             if !start_hidden {
                 show_library(app.handle());
@@ -668,7 +772,7 @@ pub fn run() {
             let handle = app.handle();
             build_tray(handle)?;
             let gs = handle.global_shortcut();
-            for s in [REGION_SHORTCUT, FULLSCREEN_SHORTCUT, LIBRARY_SHORTCUT] {
+            for s in [REGION_SHORTCUT, FULLSCREEN_SHORTCUT, LIBRARY_SHORTCUT, TEXT_SHORTCUT, SCROLL_SHORTCUT] {
                 if let Err(err) = gs.register(s) {
                     log::warn!("could not register {s}: {err}");
                 }
@@ -725,6 +829,7 @@ pub fn run() {
             get_launch_at_login,
             set_launch_at_login,
             open_data_folder,
+            scroll_control,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Framecap");

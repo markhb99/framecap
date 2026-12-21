@@ -188,6 +188,8 @@ select {
 [data-icon="folder"] { --tint: #f59e0b; }
 [data-icon="settings"], [data-icon="keyboard"] { --tint: #64748b; }
 [data-icon="screen"] { --tint: #14b8a6; }
+[data-icon="scroll"] { --tint: #8b5cf6; }
+[data-icon="grab_text"] { --tint: #0ea5e9; }
 [data-icon="save"] { --tint: #10b981; }
 [data-icon="shield"] { --tint: #10b981; }
 [data-icon="sparkle"] { --tint: #8b5cf6; }

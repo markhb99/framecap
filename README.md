@@ -11,6 +11,15 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
   screen: drag to select an area, click a window to take just that window, or
   press Enter for the whole screen. `Ctrl+Shift+2` (`⌘⇧2`) takes the whole
   screen at once. Both are also in the tray/menu-bar icon.
+- **Scrolling capture** (`Ctrl+Alt+S`, `⌘⌥S`): select the part of a page
+  that scrolls, or click its window. Framecap scrolls it and stitches one tall
+  image, leaving toolbars and sticky headers in once. Press Done or Esc to stop
+  early. On a Mac, allow Framecap under System Settings > Privacy & Security >
+  Accessibility so it can scroll for you; without that, scroll the page
+  yourself while the bar shows and press Done.
+- **Grab Text** (`Ctrl+Alt+T`, `⌘⌥T`): drag over any words on screen and
+  they're read on your computer and copied to the clipboard, ready to edit.
+- **Open the library from anywhere** with `Ctrl+Alt+L` (`⌘⌥L`).
 - **Editor** with arrow (one or two heads), line, freehand pen, box and
   ellipse (outline or filled), highlighter, blur (pixelate, smooth blur or
   black bar), text, speech-bubble callouts, numbered steps, spotlight (dims
