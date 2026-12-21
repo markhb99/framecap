@@ -1,0 +1,112 @@
+# Builds the small FFmpeg program that Framecap uses to encode, trim and
+# turn recordings into GIFs. Only the parts Framecap needs are switched on,
+# and it encodes H.264 with the system's own encoder (Media Foundation on
+# Windows, VideoToolbox on macOS), so no patent-encumbered encoders ship.
+# Results are cached, so this only really runs when this file changes.
+name: FFmpeg
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [ci/ffmpeg]
+
+env:
+  FFMPEG_VERSION: "7.1.1"
+  COMMON: >-
+    --disable-everything --disable-autodetect --disable-doc --disable-debug
+    --disable-network --disable-ffplay --disable-ffprobe --enable-ffmpeg
+    --enable-avfilter --enable-swscale --enable-swresample
+    --enable-protocol=file,pipe
+    --enable-demuxer=rawvideo,mov,wav,gif
+    --enable-muxer=mp4,mov,gif,image2,null,wav
+    --enable-decoder=rawvideo,h264,hevc,mpeg4,aac,pcm_f32le,pcm_s16le,mjpeg,png
+    --enable-encoder=rawvideo,aac,gif,mjpeg,mpeg4,pcm_f32le
+    --enable-parser=h264,hevc,aac,mpeg4video
+    --enable-bsf=h264_mp4toannexb,aac_adtstoasc,extract_extradata
+    --enable-filter=trim,atrim,setpts,asetpts,concat,fps,scale,split,palettegen,paletteuse,tile,format,aformat,aresample,amix,anull,null,buffer,buffersink,abuffer,abuffersink,crop,pad
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-windows-${{ hashFiles('.github/workflows/ffmpeg.yml') }}
+      - name: Build for Windows (cross-compiled)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64 nasm
+          curl -fsSL "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n$FFMPEG_VERSION.tar.gz" | tar xz
+          cd "FFmpeg-n$FFMPEG_VERSION"
+          ./configure $COMMON \
+            --target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-mingw32- \
+            --enable-mediafoundation --enable-encoder=h264_mf \
+            --enable-w32threads --extra-ldflags=-static --pkg-config-flags=--static \
+            || { tail -40 ffbuild/config.log; exit 1; }
+          make -j"$(nproc)"
+          mkdir -p ../out
+          cp ffmpeg.exe ../out/ffmpeg-x86_64-pc-windows-msvc.exe
+      - run: ls -la out && x86_64-w64-mingw32-objdump -p out/*.exe 2>/dev/null | grep "DLL Name" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-windows
+          path: out/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: ffmpeg-${{ env.FFMPEG_VERSION }}-macos-${{ hashFiles('.github/workflows/ffmpeg.yml') }}
+      - name: Build for Apple silicon and Intel, then join them
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          brew install nasm
+          curl -fsSL "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n$FFMPEG_VERSION.tar.gz" | tar xz
+          MAC="--extra-cflags=-mmacosx-version-min=12.3 --extra-ldflags=-mmacosx-version-min=12.3"
+          for arch in arm64 x86_64; do
+            rm -rf "build-$arch" && cp -R "FFmpeg-n$FFMPEG_VERSION" "build-$arch"
+            pushd "build-$arch"
+            if [ "$arch" = x86_64 ]; then
+              ./configure $COMMON $MAC --enable-cross-compile --target-os=darwin --arch=x86_64 --cc="clang -arch x86_64" \
+                --enable-videotoolbox --enable-audiotoolbox --enable-encoder=h264_videotoolbox,aac_at \
+                || { tail -40 ffbuild/config.log; exit 1; }
+            else
+              ./configure $COMMON $MAC \
+                --enable-videotoolbox --enable-audiotoolbox --enable-encoder=h264_videotoolbox,aac_at \
+                || { tail -40 ffbuild/config.log; exit 1; }
+            fi
+            make -j"$(sysctl -n hw.ncpu)"
+            popd
+          done
+          mkdir -p out
+          lipo -create build-arm64/ffmpeg build-x86_64/ffmpeg -output out/ffmpeg-universal-apple-darwin
+          # Each build checks its own architecture, so the joined file is
+          # also needed under both single-architecture names.
+          cp out/ffmpeg-universal-apple-darwin out/ffmpeg-aarch64-apple-darwin
+          cp out/ffmpeg-universal-apple-darwin out/ffmpeg-x86_64-apple-darwin
+      - name: Check it works
+        run: |
+          ls -la out
+          F=out/ffmpeg-universal-apple-darwin
+          lipo -info $F
+          otool -L $F
+          $F -hide_banner -encoders | grep -E "h264_videotoolbox|aac_at|mpeg4"
+          head -c $((320*240*4*3)) /dev/zero | $F -hide_banner -f rawvideo -pix_fmt rgba -s 320x240 -framerate 30 -i pipe:0 -c:v mpeg4 -pix_fmt yuv420p -y /tmp/t.mp4
+          head -c $((320*240*4*3)) /dev/zero | $F -hide_banner -f rawvideo -pix_fmt rgba -s 320x240 -framerate 30 -i pipe:0 -c:v h264_videotoolbox -allow_sw 1 -pix_fmt yuv420p -y /tmp/t2.mp4 || echo "VideoToolbox isn't available on this runner"
+          $F -hide_banner -i /tmp/t.mp4 -vf "fps=12,scale=160:-2,split[a][b];[a]palettegen[p];[b][p]paletteuse" -y /tmp/t.gif
+          ls -la /tmp/t*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-macos
+          path: out/*
+          if-no-files-found: error
