@@ -8,3 +8,4 @@ src-tauri/binaries/
 
 # Local build output on Mark's PC
 build/
+public/ort

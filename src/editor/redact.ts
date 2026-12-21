@@ -8,7 +8,7 @@ export interface OcrWord {
 export interface OcrLine {
   words: OcrWord[];
 }
-export type FindingKind = "email" | "phone" | "card" | "ip" | "key" | "iban";
+export type FindingKind = "email" | "phone" | "card" | "ip" | "key" | "iban" | "face";
 export interface Finding {
   kind: FindingKind;
   text: string;
@@ -22,6 +22,7 @@ export const KIND_LABELS: Record<FindingKind, string> = {
   ip: "IP addresses",
   key: "Passwords, keys and tokens",
   iban: "Bank account numbers",
+  face: "Faces",
 };
 
 export function luhn(digits: string): boolean {

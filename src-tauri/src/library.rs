@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub struct Library {
     conn: Connection,
@@ -208,6 +208,66 @@ impl Library {
         Ok(out)
     }
 
+    /// Search by description: every word (or one of its synonyms) must
+    /// match, within the dates and kinds asked for. When no capture has all
+    /// the words, captures with any of them are shown, best match first.
+    pub fn search(&self, f: &SearchFilter, limit: u32) -> rusqlite::Result<Vec<CaptureMeta>> {
+        let groups: Vec<String> = f
+            .words
+            .iter()
+            .map(|g| {
+                let alts: Vec<String> = g.iter().map(|w| to_fts_query(w)).filter(|q| !q.is_empty()).collect();
+                if alts.len() > 1 { format!("({})", alts.join(" OR ")) } else { alts.join("") }
+            })
+            .filter(|q| !q.is_empty())
+            .collect();
+        let mut conds = vec!["1 = 1".to_string()];
+        let mut args: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(from) = f.from {
+            args.push(from.into());
+            conds.push(format!("c.created_at >= ?{}", args.len()));
+        }
+        if let Some(to) = f.to {
+            args.push(to.into());
+            conds.push(format!("c.created_at < ?{}", args.len()));
+        }
+        match f.video {
+            Some(true) => conds.push("c.duration_ms > 0".into()),
+            Some(false) => conds.push("c.duration_ms = 0".into()),
+            None => {}
+        }
+        if f.edited == Some(true) {
+            conds.push("c.has_edits = 1".into());
+        }
+        let cols = "c.id, c.created_at, c.width, c.height, c.source_app, c.source_title, c.has_edits, c.ocr_text IS NOT NULL, c.duration_ms";
+        let run = |fts: Option<String>, ranked: bool| -> rusqlite::Result<Vec<CaptureMeta>> {
+            let mut a = args.clone();
+            let mut where_ = conds.join(" AND ");
+            let sql = match fts {
+                Some(q) => {
+                    a.push(q.into());
+                    where_ += &format!(" AND captures_fts MATCH ?{}", a.len());
+                    let order = if ranked { "bm25(captures_fts), c.created_at DESC" } else { "c.created_at DESC" };
+                    format!("SELECT {cols} FROM captures_fts JOIN captures c ON c.id = captures_fts.id WHERE {where_} ORDER BY {order}")
+                }
+                None => format!("SELECT {cols} FROM captures c WHERE {where_} ORDER BY c.created_at DESC"),
+            };
+            a.push((limit as i64).into());
+            let sql = format!("{sql} LIMIT ?{}", a.len());
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(a), |r| self.row_to_meta(r))?;
+            rows.collect()
+        };
+        if groups.is_empty() {
+            return run(None, false);
+        }
+        let all = run(Some(groups.join(" ")), false)?;
+        if !all.is_empty() || groups.len() == 1 {
+            return Ok(all);
+        }
+        run(Some(groups.join(" OR ")), true)
+    }
+
     pub fn pending_ocr(&self, limit: u32) -> rusqlite::Result<Vec<OcrJob>> {
         let mut stmt = self.conn.prepare(
             "SELECT id FROM captures WHERE ocr_text IS NULL ORDER BY created_at DESC LIMIT ?1",
@@ -265,6 +325,17 @@ impl Library {
     }
 }
 
+/// What "search by description" asks for; see `src/describe.ts`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SearchFilter {
+    pub words: Vec<Vec<String>>,
+    pub from: Option<i64>,
+    pub to: Option<i64>,
+    pub video: Option<bool>,
+    pub edited: Option<bool>,
+}
+
 /// Turns what the person typed into a safe FTS5 query: every word must match,
 /// each as a prefix, so "inv err" finds "Invoice error".
 pub fn to_fts_query(input: &str) -> String {
@@ -290,6 +361,31 @@ mod tests {
         assert_eq!(to_fts_query("Inv err"), "\"inv\"* \"err\"*");
         assert_eq!(to_fts_query("  \"); DROP --"), "\"drop\"*");
         assert_eq!(to_fts_query("***"), "");
+    }
+
+    #[test]
+    fn searches_by_description() {
+        let (lib, _dir) = lib();
+        let rows = [
+            ("a", 1_000, "Chrome", "Billing", "Your bill for March is ready", 0),
+            ("b", 2_000, "Outlook", "Inbox", "Invoice 1042 from Acme", 0),
+            ("c", 3_000, "Zoom", "Meeting", "Invoice review call", 9_000),
+            ("d", 4_000, "Excel", "Budget", "totals and numbers", 0),
+        ];
+        for (id, at, app, title, text, dur) in rows {
+            lib.insert(&NewCapture { id, created_at: at, width: 10, height: 10, source_app: app, source_title: title, duration_ms: dur }).unwrap();
+            lib.set_ocr_text(id, text).unwrap();
+        }
+        let ids = |f: SearchFilter| lib.search(&f, 50).unwrap().into_iter().map(|c| c.id).collect::<Vec<_>>();
+        let invoice = vec!["invoice".to_string(), "bill".to_string()];
+        assert_eq!(ids(SearchFilter { words: vec![invoice.clone()], ..Default::default() }), ["c", "b", "a"]);
+        assert_eq!(ids(SearchFilter { words: vec![invoice.clone()], from: Some(1_500), to: Some(2_500), ..Default::default() }), ["b"]);
+        assert_eq!(ids(SearchFilter { words: vec![invoice.clone()], video: Some(true), ..Default::default() }), ["c"]);
+        assert_eq!(ids(SearchFilter { from: Some(3_500), ..Default::default() }), ["d"]);
+        // No capture has both words, so the closest ones are shown.
+        let loose = ids(SearchFilter { words: vec![vec!["acme".into()], vec!["budget".into()]], ..Default::default() });
+        assert_eq!(loose.len(), 2);
+        assert!(ids(SearchFilter { words: vec![vec!["zebra".into()]], ..Default::default() }).is_empty());
     }
 
     #[test]

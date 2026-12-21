@@ -57,7 +57,7 @@
           <div class="view-title"><h1 id="view-title">All captures</h1><span class="muted" id="view-count"></span></div>
           <label class="search">
             <span data-icon="search"></span>
-            <input id="search" type="search" placeholder="Search text in screenshots, apps and window titles" autocomplete="off" />
+            <input id="search" type="search" placeholder="Search or describe it: “invoice from last week”" autocomplete="off" />
             <kbd id="kbd-search"></kbd>
           </label>
           <button id="make-guide" data-tip="Combine captures into a step-by-step guide"><span data-icon="guide"></span>Make a guide</button>
@@ -82,7 +82,16 @@
           <span class="muted small">Click captures in the order you want them</span>
           <button class="primary" id="pick-guide">Make a guide</button>
           <button id="pick-video"><span data-icon="present"></span>Talk over them</button>
+          <button id="pick-compare" data-tip="Pick two screenshots to see what changed between them"><span data-icon="compare"></span>Compare</button>
           <button class="ghost" id="pick-clear">Clear</button>
+        </div>
+
+        <div class="update-bar" id="update-bar" hidden>
+          <span data-icon="sparkle"></span>
+          <span id="update-text">A new version of Framecap is ready.</span>
+          <span class="spacer"></span>
+          <button id="update-later" class="ghost">Later</button>
+          <button id="update-go" class="primary">Install and restart</button>
         </div>
 
         <footer class="statusbar">
@@ -104,7 +113,9 @@
           <label class="row"><div><div>Launch Framecap when I sign in</div><div class="muted small">Starts quietly in the tray, ready for your hotkeys.</div></div><span class="switch"><input type="checkbox" id="set-login" /><span></span></span></label>
           <label class="row"><div><div>Show the library when Framecap starts</div></div><span class="switch"><input type="checkbox" id="set-show" /><span></span></span></label>
           <label class="row"><div><div>Hide in the tray when minimised</div><div class="muted small">Off keeps Framecap on the taskbar. Closing this window always keeps it running in the tray.</div></div><span class="switch"><input type="checkbox" id="set-tray" /><span></span></span></label>
+          <div class="row"><div><div>Updates</div><div class="muted small" id="update-status">Framecap checks for a new version each time it starts.</div></div><button id="check-updates">Check now</button></div>
           <h3>Capturing</h3>
+          <label class="row"><div><div>Auto-redact new captures</div><div class="muted small">Blurs email addresses, card numbers and faces the moment you capture, before anything is copied or opened. Read on this computer; undo any blur in the editor.</div></div><span class="switch"><input type="checkbox" id="set-redact" /><span></span></span></label>
           <label class="row"><div><div>Include the mouse pointer</div><div class="muted small">Draws the pointer where it was. Presets can choose for themselves.</div></div><span class="switch"><input type="checkbox" id="set-cursor" /><span></span></span></label>
           <div class="row"><div><div>Fixed-size box</div><div class="muted small">For "Fixed size" captures, in pixels.</div></div>
             <span class="size-inputs"><input type="number" id="set-fixed-w" min="16" max="16000" /><span class="muted">×</span><input type="number" id="set-fixed-h" min="16" max="16000" /></span></div>

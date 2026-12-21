@@ -25,10 +25,12 @@ import {
   type Tool,
 } from "./model.ts";
 import { BACKGROUNDS } from "./render.ts";
-import { barColours, detectObject } from "./smart.ts";
+import { barColours, detectObject, textColours } from "./smart.ts";
 import { STAMPS, customStamps, fileToStamp, onStampImageLoad, saveCustomStamps, stampById, stampImage } from "./stamps.ts";
 import { findSensitive, KIND_LABELS, type Finding, type FindingKind } from "./redact.ts";
 import { recognizeLines, recognizeText } from "../ocr.ts";
+import { toHtml, toTsv, wordsToTable } from "./table.ts";
+import { language, LANGUAGES, readLines, route, translatable, translate } from "../translate.ts";
 import {
   isLight,
   drawCropShade,
@@ -234,7 +236,7 @@ function syncToolbar() {
   $("opacity-value").textContent = `${op}%`;
   ($("opt-shadow") as HTMLInputElement).checked = Boolean(v("shadow", sel ? kind === "arrow" || kind === "callout" : style.shadow));
   const info = TOOLS.find((t) => t.tool === (sel ? "select" : tool))!;
-  const selName = sel?.kind === "bar" ? "simplified word" : sel?.kind === "move" ? "moved piece" : sel?.kind === "stamp" ? "stamp" : TOOLS.find((t) => t.tool === sel?.kind)?.label.toLowerCase();
+  const selName = sel?.kind === "bar" ? "simplified word" : sel?.kind === "label" ? "translated line" : sel?.kind === "move" ? "moved piece" : sel?.kind === "stamp" ? "stamp" : TOOLS.find((t) => t.tool === sel?.kind)?.label.toLowerCase();
   $("tool-name").textContent = sel ? `Selected ${selName ?? "mark"}` : info.label;
   $("tool-help").textContent = !sel
     ? info.help
@@ -988,7 +990,9 @@ async function scanForPrivateInfo() {
     const blurs = doc.shapes.filter((s) => s.kind === "blur").map((s) => normRect(s.x1, s.y1, s.x2, s.y2));
     const covered = (r: Rect) =>
       blurs.some((b) => r.x >= b.x - 2 && r.y >= b.y - 2 && r.x + r.w <= b.x + b.w + 2 && r.y + r.h <= b.y + b.h + 2);
-    findings = findSensitive(lines, 3 * unit).filter((f) => !covered(f.rect));
+    const faces = await api.detectFaces(id).catch(() => []);
+    const faceFindings: Finding[] = faces.map((r) => ({ kind: "face", text: "", rect: r }));
+    findings = [...findSensitive(lines, 3 * unit), ...faceFindings].filter((f) => !covered(f.rect));
     renderFindings();
   } catch (err) {
     toast(`Couldn't read the image: ${err}`, false);
@@ -1104,6 +1108,128 @@ $("copy-text").addEventListener("click", async () => {
     btn.lastChild!.textContent = "Copy all text";
   }
 });
+
+$("copy-table").addEventListener("click", async () => {
+  const btn = $("copy-table") as HTMLButtonElement;
+  btn.disabled = true;
+  btn.lastChild!.textContent = "Reading the table…";
+  try {
+    const table = wordsToTable(await recognizeLines(await originalBlob()));
+    if (!table.length) toast("No text found in this capture", false);
+    else {
+      await api.copyTable(toHtml(table), toTsv(table));
+      const cols = Math.max(...table.map((r) => r.length));
+      toast(`Copied ${table.length} row${table.length === 1 ? "" : "s"} × ${cols} column${cols === 1 ? "" : "s"}. Paste into Excel.`);
+    }
+  } catch (err) {
+    toast(`Couldn't read the image: ${err}`, false);
+  } finally {
+    btn.disabled = false;
+    btn.lastChild!.textContent = "Copy as table";
+  }
+});
+
+// ---------------------------------------------------------------- translate
+
+const trFrom = $("tr-from") as HTMLSelectElement;
+const trTo = $("tr-to") as HTMLSelectElement;
+for (const l of LANGUAGES) {
+  trFrom.append(new Option(l.name, l.code));
+  trTo.append(new Option(l.name, l.code));
+}
+trFrom.value = localStorage.getItem("framecap.trFrom") ?? "de";
+trTo.value = localStorage.getItem("framecap.trTo") ?? "en";
+
+const mb = (n: number) => `${Math.round(n / 1e6)} MB`;
+
+async function translateInPlace() {
+  const from = trFrom.value;
+  const to = trTo.value;
+  const status = $("tr-status");
+  const btn = $("translate") as HTMLButtonElement;
+  if (from === to) {
+    toast("Pick two different languages.", false);
+    return;
+  }
+  if (!route(from, to).length) {
+    toast(`Translating into ${language(to).name} isn't available yet. Try English.`, false);
+    return;
+  }
+  localStorage.setItem("framecap.trFrom", from);
+  localStorage.setItem("framecap.trTo", to);
+  btn.disabled = true;
+  status.hidden = false;
+  status.textContent = `Reading the ${language(from).name} text…`;
+  try {
+    const joiner = from === "zh" || from === "ja" ? "" : " ";
+    // Split each line where the words are far apart (table columns), so
+    // every cell is translated and placed on its own.
+    const read = await readLines(await originalBlob(), from);
+    const all = read.flatMap((l) => l.words);
+    const hs = all.map((w) => w.bbox.y1 - w.bbox.y0).sort((a, b) => a - b);
+    const lineH = hs[Math.floor(hs.length / 2)] || 16;
+    const pieces: { words: typeof all; text: string }[] = [];
+    for (const line of read) {
+      let cur: typeof all = [];
+      const flush = () => {
+        const text = cur.map((w) => w.text).join(joiner).trim();
+        if (cur.length && translatable(text)) pieces.push({ words: cur, text });
+        cur = [];
+      };
+      for (const w of line.words) {
+        const last = cur[cur.length - 1];
+        if (last && w.bbox.x0 - last.bbox.x1 > lineH * 1.6) flush();
+        cur.push(w);
+      }
+      flush();
+    }
+    if (!pieces.length) {
+      toast(`No ${language(from).name} text found.`, false);
+      return;
+    }
+    const out = await translate(
+      pieces.map((x) => x.text),
+      from,
+      to,
+      (e) => {
+        status.textContent =
+          e.type === "download"
+            ? e.loaded < e.total
+              ? `Downloading the ${language(from).name} → ${language(to).name} translator (one time): ${mb(e.loaded)} of ${mb(e.total)}`
+              : "Getting the translator ready…"
+            : `Translating ${e.done} of ${e.total}…`;
+      },
+    );
+    const px = pixelsOf(img);
+    const shapes: Shape[] = [];
+    pieces.forEach((x, i) => {
+      const ws = x.words;
+      const r = {
+        x: Math.min(...ws.map((w) => w.bbox.x0)) - 2,
+        y: Math.min(...ws.map((w) => w.bbox.y0)) - 2,
+        w: 0,
+        h: 0,
+      };
+      r.w = Math.max(...ws.map((w) => w.bbox.x1)) + 2 - r.x;
+      r.h = Math.max(...ws.map((w) => w.bbox.y1)) + 2 - r.y;
+      const { bg, ink } = textColours(px, r);
+      // One text size for lines of the same size, so the result looks even.
+      const size = Math.round(Math.min(r.h, lineH + 4));
+      shapes.push({ id: newId(), kind: "label", x1: r.x, y1: r.y, x2: r.x + r.w, y2: r.y + r.h, color: ink, bg, width: 0, text: out[i], fontSize: size });
+    });
+    doc = { ...doc, shapes: [...doc.shapes, ...shapes] };
+    selectedId = null;
+    commit();
+    toast(`Translated ${shapes.length} piece${shapes.length === 1 ? "" : "s"} of text into ${language(to).name}. Press Ctrl+Z to undo.`);
+  } catch (err) {
+    console.warn("translate failed", err);
+    toast(`Couldn't translate: ${err instanceof Error ? err.message : err}. The first use of a language needs the internet.`, false);
+  } finally {
+    btn.disabled = false;
+    status.hidden = true;
+  }
+}
+$("translate").addEventListener("click", () => void translateInPlace());
 
 // ---------------------------------------------------------------- export style
 

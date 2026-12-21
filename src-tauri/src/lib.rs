@@ -1,4 +1,6 @@
 mod capture;
+mod compare;
+mod faces;
 mod ffmpeg;
 #[cfg(target_os = "macos")]
 mod mac_audio;
@@ -9,6 +11,7 @@ mod pointer;
 mod settings;
 mod scroll;
 mod stitch;
+mod updates;
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -52,6 +55,8 @@ struct AppState {
     scroll_ctl: std::sync::atomic::AtomicU8,
     /// A video recording being set up or running.
     video: Mutex<video::State>,
+    /// Captures waiting for the library to hide their private details.
+    redacting: Mutex<HashMap<String, std::sync::mpsc::Sender<u32>>>,
 }
 
 fn settings(app: &AppHandle) -> Settings {
@@ -212,6 +217,56 @@ fn after_capture(app: &AppHandle, id: &str, img: &RgbaImage, opts: Opts) -> CmdR
         Some(After::Library) => (false, false),
         None => (s.copy_after_capture, s.open_editor_after_capture),
     };
+    if s.auto_redact && app.get_webview_window("library").is_some() {
+        // Hide private details first, then copy or open what was hidden.
+        let (app, id, img) = (app.clone(), id.to_string(), img.clone());
+        std::thread::spawn(move || {
+            let hidden = auto_redact(&app, &id, &img);
+            let shown = if hidden > 0 {
+                let path = app.state::<AppState>().library.lock().unwrap().edited_path(&id);
+                image::open(path).map(|i| i.to_rgba8()).unwrap_or(img)
+            } else {
+                img
+            };
+            if let Err(err) = deliver(&app, &id, &shown, copy, editor, hidden) {
+                let _ = app.emit("capture-error", err);
+            }
+        });
+        return Ok(());
+    }
+    deliver(app, id, img, copy, editor, 0)
+}
+
+/// Asks the library to blur emails and card numbers (it reads the text) and
+/// the faces found here. Returns how many things were hidden.
+fn auto_redact(app: &AppHandle, id: &str, img: &RgbaImage) -> u32 {
+    let faces = faces::detect(img);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let st = app.state::<AppState>();
+    st.redacting.lock().unwrap().insert(id.to_string(), tx);
+    let asked = app.emit_to("library", "auto-redact", serde_json::json!({ "id": id, "faces": faces }));
+    let hidden = if asked.is_ok() { rx.recv_timeout(Duration::from_secs(45)).unwrap_or(0) } else { 0 };
+    st.redacting.lock().unwrap().remove(id);
+    hidden
+}
+
+/// The library has finished hiding private details in a new capture.
+#[tauri::command]
+fn auto_redact_done(id: String, hidden: u32, state: tauri::State<'_, AppState>) {
+    if let Some(tx) = state.redacting.lock().unwrap().remove(&id) {
+        let _ = tx.send(hidden);
+    }
+}
+
+/// Faces in a capture, for the editor's Smart Redact.
+#[tauri::command]
+async fn detect_faces(id: String, state: tauri::State<'_, AppState>) -> CmdResult<Vec<faces::FaceRect>> {
+    let path = state.library.lock().unwrap().original_path(&id);
+    let img = image::open(path).map_err(e)?.to_rgba8();
+    tauri::async_runtime::spawn_blocking(move || faces::detect(&img)).await.map_err(e)
+}
+
+fn deliver(app: &AppHandle, id: &str, img: &RgbaImage, copy: bool, editor: bool, hidden: u32) -> CmdResult<()> {
     if copy
         && let Err(err) = copy_rgba(img.clone()) {
             log::warn!("copy after capture failed: {err}");
@@ -219,7 +274,7 @@ fn after_capture(app: &AppHandle, id: &str, img: &RgbaImage, opts: Opts) -> CmdR
     if editor {
         open_editor(app, id)?;
     } else {
-        let _ = app.emit("capture-saved", (id, copy));
+        let _ = app.emit("capture-saved", (id, copy, hidden));
     }
     Ok(())
 }
@@ -653,6 +708,12 @@ async fn list_captures(query: Option<String>, state: tauri::State<'_, AppState>)
     state.library.lock().unwrap().list(query.as_deref(), 500).map_err(e)
 }
 
+/// Search by description, already understood by the library window.
+#[tauri::command]
+async fn search_captures(filter: library::SearchFilter, state: tauri::State<'_, AppState>) -> CmdResult<Vec<CaptureMeta>> {
+    state.library.lock().unwrap().search(&filter, 500).map_err(e)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CaptureDetail {
@@ -756,6 +817,58 @@ async fn add_image(app: AppHandle, request: Request<'_>) -> CmdResult<String> {
     Ok(id)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CompareResult {
+    /// The new capture with the changes boxed, if anything changed.
+    id: Option<String>,
+    count: usize,
+    changed: f64,
+    size_differs: bool,
+}
+
+/// Compares two captures and saves the newer one with every change boxed
+/// in red, as editable marks.
+#[tauri::command]
+async fn compare_captures(app: AppHandle, a: String, b: String) -> CmdResult<CompareResult> {
+    let (older, newer, title) = {
+        let st = app.state::<AppState>();
+        let lib = st.library.lock().unwrap();
+        let ma = lib.get(&a).map_err(e)?.ok_or("Capture not found")?;
+        let mb = lib.get(&b).map_err(e)?.ok_or("Capture not found")?;
+        let (o, n) = if ma.created_at <= mb.created_at { (ma, mb) } else { (mb, ma) };
+        let title = [n.source_title.as_str(), n.source_app.as_str()].into_iter().find(|s| !s.is_empty()).unwrap_or("Screenshot").to_string();
+        (lib.original_path(&o.id), lib.original_path(&n.id), title)
+    };
+    let older = image::open(older).map_err(e)?.to_rgba8();
+    let newer = image::open(newer).map_err(e)?.to_rgba8();
+    let diff = tauri::async_runtime::spawn_blocking({
+        let (o, n) = (older.clone(), newer.clone());
+        move || compare::changed_regions(&o, &n)
+    })
+    .await
+    .map_err(e)?;
+    let mut result = CompareResult { id: None, count: diff.rects.len(), changed: diff.changed, size_differs: diff.size_differs };
+    if diff.rects.is_empty() {
+        return Ok(result);
+    }
+    let id = store_capture(&app, &newer, "Framecap", &format!("What changed: {title}"))?;
+    let mut boxed = newer;
+    compare::draw_boxes(&mut boxed, &diff.rects, 3);
+    {
+        let st = app.state::<AppState>();
+        let lib = st.library.lock().unwrap();
+        std::fs::write(lib.edited_path(&id), encode_png(&boxed)?).map_err(e)?;
+        std::fs::write(lib.annotations_path(&id), compare::annotations(&diff.rects)).map_err(e)?;
+        capture::thumbnail(&boxed).save(lib.thumb_path(&id)).map_err(e)?;
+        lib.set_has_edits(&id, true).map_err(e)?;
+    }
+    let _ = app.emit("library-changed", &id);
+    open_editor(&app, &id)?;
+    result.id = Some(id);
+    Ok(result)
+}
+
 #[tauri::command]
 async fn copy_image(request: Request<'_>) -> CmdResult<()> {
     let png = raw_body(&request)?;
@@ -765,6 +878,13 @@ async fn copy_image(request: Request<'_>) -> CmdResult<()> {
 #[tauri::command]
 async fn copy_text(text: String) -> CmdResult<()> {
     arboard::Clipboard::new().map_err(e)?.set_text(text).map_err(e)
+}
+
+/// A table as HTML (Excel and Word paste it as cells) with tab-separated
+/// text for everything else.
+#[tauri::command]
+async fn copy_table(html: String, text: String) -> CmdResult<()> {
+    arboard::Clipboard::new().map_err(e)?.set_html(html, Some(text)).map_err(e)
 }
 
 #[tauri::command]
@@ -990,6 +1110,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -1036,6 +1157,7 @@ pub fn run() {
                 capturing: std::sync::atomic::AtomicBool::new(false),
                 scroll_ctl: std::sync::atomic::AtomicU8::new(0),
                 video: Mutex::new(video::State::default()),
+                redacting: Mutex::new(HashMap::new()),
                 last_region: Mutex::new(
                     std::fs::read_to_string(data_dir.join("last-region.json"))
                         .ok()
@@ -1093,6 +1215,13 @@ pub fn run() {
             video::video_strip,
             video::export_video,
             video::save_video_edits,
+            compare_captures,
+            search_captures,
+            auto_redact_done,
+            detect_faces,
+            copy_table,
+            updates::check_update,
+            updates::install_update,
             save_edit,
             copy_image,
             copy_capture,

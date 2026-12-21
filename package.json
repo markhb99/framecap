@@ -1,7 +1,7 @@
 {
   "name": "framecap",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "ocr-assets": "node scripts/copy-ocr-assets.mjs",
@@ -11,6 +11,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tesseract.js-data/eng": "^1.0.0",

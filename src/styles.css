@@ -183,6 +183,9 @@ select {
 [data-tool="move"] { --tint: #d946ef; }
 [data-tool="stamp"] { --tint: #0ea5e9; }
 [data-icon="simplify"] { --tint: #6366f1; }
+[data-icon="compare"] { --tint: #ef4444; }
+[data-icon="table"] { --tint: #16a34a; }
+[data-icon="translate"] { --tint: #0ea5e9; }
 
 [data-icon="all"], [data-icon="window"] { --tint: #3b82f6; }
 [data-icon="today"] { --tint: #10b981; }

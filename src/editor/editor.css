@@ -200,3 +200,7 @@ body.strip-hidden .strip-toggle { margin-left: auto; transform: rotate(180deg); 
 }
 .stamp-own:hover .stamp-remove { display: block; }
 #stamp-mine:empty { display: none; }
+
+.translate-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.translate-row select { width: 100%; min-width: 0; }
+#tr-status { margin-top: 6px; }

@@ -122,7 +122,7 @@
 
         <section class="smart">
           <h3><span data-icon="shield"></span>Smart Redact</h3>
-          <p class="muted small">Find emails, phone and card numbers, IP addresses and keys, and hide them in one click.</p>
+          <p class="muted small">Find emails, phone and card numbers, IP addresses, keys and faces, and hide them in one click.</p>
           <button id="redact-scan" class="full"><span data-icon="sparkle"></span>Find private info</button>
           <div id="redact-results" hidden></div>
         </section>
@@ -135,8 +135,20 @@
 
         <section>
           <h3>Text in this capture</h3>
-          <p class="muted small">Read every word in the image and copy it.</p>
+          <p class="muted small">Read every word in the image and copy it. A table copies as rows and columns, ready to paste into Excel.</p>
           <button id="copy-text" class="full"><span data-icon="text_search"></span>Copy all text</button>
+          <button id="copy-table" class="full"><span data-icon="table"></span>Copy as table</button>
+        </section>
+
+        <section class="smart">
+          <h3><span data-icon="translate"></span>Translate</h3>
+          <p class="muted small">Translate the words in this capture and put the translation in their place. Runs on this computer; each language downloads once.</p>
+          <div class="translate-row">
+            <span class="muted small">From</span><select id="tr-from" aria-label="Translate from"></select>
+            <span class="muted small">To</span><select id="tr-to" aria-label="Translate to"></select>
+          </div>
+          <button id="translate" class="full"><span data-icon="translate"></span>Translate in place</button>
+          <div class="muted small" id="tr-status" hidden></div>
         </section>
 
         <section>

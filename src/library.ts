@@ -3,6 +3,8 @@ import { api, fileUrl, hydrateIcons, prettyShortcut, toast, type CaptureMeta, ty
 import { icon } from "./icons.ts";
 import { runOcrQueue } from "./ocr.ts";
 import { openGuideDialog } from "./guideDialog.ts";
+import { autoRedact, type FaceRect } from "./autoRedact.ts";
+import { parseDescription } from "./describe.ts";
 
 type View = "all" | "today" | "week" | "edited";
 const VIEW_TITLES: Record<View, string> = { all: "All captures", today: "Today", week: "Last 7 days", edited: "Edited" };
@@ -181,6 +183,7 @@ function syncPicks() {
   });
   $("pickbar").hidden = picked.length === 0;
   $("pick-count").textContent = `${picked.length} picked`;
+  $<HTMLButtonElement>("pick-compare").disabled = picked.filter((id) => !known.get(id)?.durationMs).length !== 2;
 }
 function makeGuide() {
   if (!picked.length) {
@@ -205,6 +208,31 @@ function talkOver() {
     return;
   }
   void api.openPresenter(ids).then(clearPicks);
+}
+
+/** Boxes everything that changed between the two picked screenshots. */
+async function compareTwo() {
+  const ids = picked.filter((id) => !known.get(id)?.durationMs);
+  if (ids.length !== 2) {
+    toast("Pick exactly two screenshots to compare.", false);
+    return;
+  }
+  const btn = $<HTMLButtonElement>("pick-compare");
+  btn.disabled = true;
+  try {
+    const r = await api.compareCaptures(ids[0], ids[1]);
+    if (!r.id) {
+      toast(r.sizeDiffers ? "No changes in the part they share (they're different sizes)." : "These two look the same: nothing changed.");
+      return;
+    }
+    clearPicks();
+    const what = r.count === 1 ? "1 change" : `${r.count} changes`;
+    toast(r.sizeDiffers ? `Found ${what}. They're different sizes, so only the top-left part they share was compared.` : `Found ${what}, boxed in red.`);
+  } catch (e) {
+    toast(`Couldn't compare them: ${e}`, false);
+  } finally {
+    syncPicks();
+  }
 }
 
 /** 75 seconds as 1:15. */
@@ -307,7 +335,11 @@ addEventListener("scroll", closeMenu, true);
 let renderSeq = 0;
 async function render() {
   const seq = ++renderSeq;
-  const [allRaw, foundRaw] = await Promise.all([api.listCaptures(), query ? api.listCaptures(query) : null]);
+  const plan = query ? parseDescription(query) : null;
+  const [allRaw, foundRaw] = await Promise.all([
+    api.listCaptures(),
+    plan ? api.searchCaptures({ words: plan.words, from: plan.from, to: plan.to, video: plan.video, edited: plan.edited }) : null,
+  ]);
   if (seq !== renderSeq) return;
   const all = allRaw.filter((c) => !pendingDeletes.has(c.id));
   known.clear();
@@ -325,7 +357,9 @@ async function render() {
 
   const items = (found ?? all).filter((c) => inView(c, view));
   $("view-title").textContent = query ? `Results for “${query}”` : VIEW_TITLES[view];
-  $("view-count").textContent = items.length ? `${items.length} capture${items.length === 1 ? "" : "s"}` : "";
+  const count = items.length ? `${items.length} capture${items.length === 1 ? "" : "s"}` : "";
+  const understood = plan?.understood.length ? plan.understood.join(" · ") : "";
+  $("view-count").textContent = [count, understood].filter(Boolean).join(" · ");
 
   // Keep keyboard focus on the same card across refreshes.
   const focusedId = (document.activeElement as HTMLElement | null)?.dataset?.id;
@@ -413,6 +447,7 @@ $("make-guide").addEventListener("click", makeGuide);
 $("pick-guide").addEventListener("click", makeGuide);
 $("pick-clear").addEventListener("click", clearPicks);
 $("pick-video").addEventListener("click", talkOver);
+$("pick-compare").addEventListener("click", () => void compareTwo());
 $("mode-video").addEventListener("click", () => capture("video"));
 $("size-l").addEventListener("click", () => setCardSize(false));
 setCardSize(Boolean(localStorage.getItem("smallCards")));
@@ -455,6 +490,7 @@ async function openSettings() {
   for (const [id, key] of bindings) $<HTMLInputElement>(id).checked = Boolean(settings[key]);
   $<HTMLSelectElement>("set-delay").value = String(settings.captureDelay);
   $<HTMLInputElement>("set-cursor").checked = settings.captureCursor;
+  $<HTMLInputElement>("set-redact").checked = settings.autoRedact;
   $<HTMLInputElement>("set-fixed-w").value = String(settings.fixedWidth);
   $<HTMLInputElement>("set-fixed-h").value = String(settings.fixedHeight);
   renderPresetEditor();
@@ -478,6 +514,10 @@ async function saveSettings() {
 }
 $<HTMLInputElement>("set-cursor").addEventListener("change", (e) => {
   settings.captureCursor = (e.target as HTMLInputElement).checked;
+  void saveSettings();
+});
+$<HTMLInputElement>("set-redact").addEventListener("change", (e) => {
+  settings.autoRedact = (e.target as HTMLInputElement).checked;
   void saveSettings();
 });
 for (const [id, key] of [["set-fixed-w", "fixedWidth"], ["set-fixed-h", "fixedHeight"]] as const) {
@@ -686,9 +726,21 @@ void listen("library-changed", () => {
   }, 150);
 });
 void listen<string>("capture-error", (e) => toast(`Capture failed: ${e.payload}`, false));
-void listen<[string, boolean]>("capture-saved", (e) =>
-  toast(e.payload?.[1] ? "Copied to the clipboard and saved to the library" : "Capture saved to the library"),
-);
+void listen<[string, boolean, number]>("capture-saved", (e) => {
+  const [, copied, hidden] = e.payload ?? ["", false, 0];
+  const base = copied ? "Copied to the clipboard and saved to the library" : "Capture saved to the library";
+  toast(hidden ? `${base}. Hid ${hidden} private item${hidden === 1 ? "" : "s"}.` : base);
+});
+// A new capture to clean up before it's copied or opened.
+void listen<{ id: string; faces: FaceRect[] }>("auto-redact", async ({ payload }) => {
+  let hidden = 0;
+  try {
+    hidden = await autoRedact(payload.id, payload.faces ?? []);
+  } catch (err) {
+    console.warn("auto-redact failed", err);
+  }
+  await api.autoRedactDone(payload.id, hidden).catch(() => undefined);
+});
 void listen("open-settings", () => void openSettings());
 
 async function start() {
@@ -725,3 +777,57 @@ async function start() {
 }
 
 void start();
+
+// ---------------------------------------------------------------- updates
+
+let updateBusy = false;
+
+/** Looks for a newer Framecap. Quietly does nothing when offline. */
+async function checkForUpdate(fromButton = false) {
+  const status = $("update-status");
+  if (fromButton) status.textContent = "Checking…";
+  try {
+    const u = await api.checkUpdate();
+    if (u) {
+      $("update-text").textContent = `Framecap ${u.version} is ready to install (you have ${u.current}).`;
+      $("update-bar").hidden = false;
+      status.textContent = `Version ${u.version} is available.`;
+    } else if (fromButton) {
+      status.textContent = "You have the latest version.";
+    }
+  } catch (e) {
+    console.warn("update check failed", e);
+    if (fromButton) status.textContent = `Couldn't check for updates: ${e}`;
+  }
+}
+
+async function installUpdate() {
+  if (updateBusy) return;
+  updateBusy = true;
+  const go = $<HTMLButtonElement>("update-go");
+  const later = $<HTMLButtonElement>("update-later");
+  go.disabled = later.disabled = true;
+  $("update-text").textContent = "Downloading the update…";
+  const off = await listen<number>("update-progress", ({ payload: f }) => {
+    $("update-text").textContent = f >= 0 ? `Downloading the update… ${Math.round(f * 100)}%` : "Downloading the update…";
+  });
+  try {
+    await api.installUpdate();
+    $("update-text").textContent = "Installing. Framecap will restart in a moment…";
+  } catch (e) {
+    console.warn("update failed", e);
+    $("update-text").textContent = "The update didn't install. Check your internet connection and try again.";
+    go.disabled = later.disabled = false;
+    go.textContent = "Try again";
+  } finally {
+    off();
+    updateBusy = false;
+  }
+}
+
+$("update-go").addEventListener("click", () => void installUpdate());
+$("update-later").addEventListener("click", () => ($("update-bar").hidden = true));
+$("check-updates").addEventListener("click", () => void checkForUpdate(true));
+// Check soon after starting, then twice a day for copies left running.
+window.setTimeout(() => void checkForUpdate(), 4000);
+window.setInterval(() => void checkForUpdate(), 12 * 60 * 60 * 1000);

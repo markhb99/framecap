@@ -56,15 +56,15 @@ export function withAlpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-let scratch: HTMLCanvasElement | null = null;
-
 function drawSmoothBlur(ctx: CanvasRenderingContext2D, img: Source, x: number, y: number, w: number, h: number) {
   // Shrink a lot, then scale back up smoothly: a strong, even blur that works
   // in every webview.
   const f = 14;
   const sw = Math.max(1, Math.ceil(w / f));
   const sh = Math.max(1, Math.ceil(h / f));
-  scratch ??= document.createElement("canvas");
+  // A fresh canvas each time: reusing one lets the browser draw a later,
+  // already-cleared copy when many blurs are drawn at once.
+  const scratch = document.createElement("canvas");
   scratch.width = sw;
   scratch.height = sh;
   const sctx = scratch.getContext("2d")!;
@@ -99,7 +99,9 @@ function drawPixelate(ctx: CanvasRenderingContext2D, img: Source, r: Rect, mode:
   const block = Math.max(10, Math.round(Math.min(w, h) / 8));
   const sw = Math.max(1, Math.ceil(w / block));
   const sh = Math.max(1, Math.ceil(h / block));
-  scratch ??= document.createElement("canvas");
+  // A fresh canvas each time: reusing one lets the browser draw a later,
+  // already-cleared copy when many blurs are drawn at once.
+  const scratch = document.createElement("canvas");
   scratch.width = sw;
   scratch.height = sh;
   const sctx = scratch.getContext("2d")!;
@@ -318,6 +320,26 @@ export function drawShape(ctx: CanvasRenderingContext2D, img: Source, s: Shape) 
       ctx.beginPath();
       ctx.roundRect(r.x + 1, r.y + (r.h - h) / 2, Math.max(2, r.w - 2), h, h / 2);
       ctx.fill();
+      break;
+    }
+    case "label": {
+      // Translate: cover the original words and write the translation in
+      // their place, in the same colours, shrunk to fit if it's longer.
+      const r = normRect(s.x1, s.y1, s.x2, s.y2);
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = s.bg ?? "#ffffff";
+      ctx.fillRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+      const text = s.text ?? "";
+      const font = (px: number) => `500 ${px}px "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, "Noto Sans", sans-serif`;
+      let size = Math.max(8, s.fontSize ?? r.h * 0.8);
+      ctx.font = font(size);
+      const w = ctx.measureText(text).width;
+      // A longer translation shrinks a little, then is squeezed to fit.
+      if (w > r.w) size = Math.max(8, size * 0.75, (size * r.w) / w);
+      ctx.font = font(size);
+      ctx.fillStyle = s.color;
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, r.x, r.y + r.h / 2, Math.max(r.w, 1));
       break;
     }
     case "text": {

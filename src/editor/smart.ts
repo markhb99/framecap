@@ -227,3 +227,24 @@ export function barColours(p: Pixels, rect: Rect): { bg: string; bar: string } {
   const mix = (t: number): RGB => [0, 1, 2].map((i) => ink[i] * t + bg[i] * (1 - t)) as RGB;
   return { bg: hex(bg), bar: hex(mix(0.42)) };
 }
+
+/** The background behind some text and the colour of the text itself. */
+export function textColours(p: Pixels, rect: Rect): { bg: string; ink: string } {
+  const r = clampRect(p, rect);
+  if (!r.w || !r.h) return { bg: "#ffffff", ink: "#111111" };
+  const bg = modeColour(ring(p, r, 1));
+  let ink = bg;
+  let far = -1;
+  for (let y = r.y; y < r.y + r.h; y++)
+    for (let x = r.x; x < r.x + r.w; x++) {
+      const c = at(p, x, y);
+      const d = dist(c, bg);
+      if (d > far) {
+        far = d;
+        ink = c;
+      }
+    }
+  // Faint text on a busy background: fall back to plain black or white.
+  if (far < 60) ink = (bg[0] * 299 + bg[1] * 587 + bg[2] * 114) / 1000 > 140 ? [17, 17, 17] : [250, 250, 250];
+  return { bg: hex(bg), ink: hex(ink) };
+}

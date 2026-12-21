@@ -20,8 +20,8 @@ export type Tool =
   | "stamp"
   | "crop";
 
-/** "bar" is made by Simplify, not drawn with a tool. */
-export type ShapeKind = Exclude<Tool, "select" | "crop"> | "bar";
+/** "bar" is made by Simplify and "label" by Translate, not drawn with a tool. */
+export type ShapeKind = Exclude<Tool, "select" | "crop"> | "bar" | "label";
 
 export interface Shape {
   id: string;

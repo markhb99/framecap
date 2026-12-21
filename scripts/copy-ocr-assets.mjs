@@ -22,3 +22,13 @@ for (const f of [
 }
 cpSync(join(eng, "4.0.0_best_int/eng.traineddata.gz"), join(out, "lang/eng.traineddata.gz"));
 console.log("OCR assets copied to", out);
+
+// The engine that runs translation models, so it isn't fetched from a CDN.
+// (The models themselves download once, the first time a language is used.)
+const ortOut = "public/ort";
+mkdirSync(ortOut, { recursive: true });
+const hf = join("node_modules", "@huggingface", "transformers");
+for (const f of ["ort-wasm-simd-threaded.jsep.mjs", "ort-wasm-simd-threaded.jsep.wasm"]) {
+  cpSync(join(hf, "dist", f), join(ortOut, f));
+}
+console.log("Translation engine copied to", ortOut);

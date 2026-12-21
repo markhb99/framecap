@@ -28,6 +28,12 @@ export interface RecStatus {
   warnings: string[];
 }
 
+export interface UpdateInfo {
+  version: string;
+  current: string;
+  notes?: string | null;
+}
+
 export interface VideoInfo {
   id: string;
   path: string;
@@ -56,6 +62,7 @@ export interface Settings {
   recordMic: boolean;
   recordSystem: boolean;
   recordCursor: boolean;
+  autoRedact: boolean;
 }
 
 export type PresetMode = "region" | "fullscreen" | "scroll" | "text" | "fixed" | "repeat";
@@ -96,6 +103,8 @@ export const fileUrl = (path: string, bust?: number) =>
 const enc = (s: string) => encodeURIComponent(s);
 
 export const api = {
+  searchCaptures: (filter: { words: string[][]; from?: number; to?: number; video?: boolean; edited?: boolean }) =>
+    invoke<CaptureMeta[]>("search_captures", { filter }),
   listCaptures: (query?: string) => invoke<CaptureMeta[]>("list_captures", { query: query || null }),
   getCapture: (id: string) =>
     invoke<{ meta: CaptureMeta; annotations: string | null }>("get_capture", { id }),
@@ -144,6 +153,13 @@ export const api = {
   openPresenter: (ids: string[]) => invoke<void>("open_presenter", { ids }),
   presentRecord: (stage: { x: number; y: number; w: number; h: number }, title: string) =>
     invoke<void>("present_record", { stage, title }),
+  compareCaptures: (a: string, b: string) =>
+    invoke<{ id: string | null; count: number; changed: number; sizeDiffers: boolean }>("compare_captures", { a, b }),
+  copyTable: (html: string, text: string) => invoke<void>("copy_table", { html, text }),
+  autoRedactDone: (id: string, hidden: number) => invoke<void>("auto_redact_done", { id, hidden }),
+  detectFaces: (id: string) => invoke<{ x: number; y: number; w: number; h: number }[]>("detect_faces", { id }),
+  checkUpdate: () => invoke<UpdateInfo | null>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
   videoInfo: (id: string) => invoke<VideoInfo>("video_info", { id }),
   videoStrip: (id: string) => invoke<string>("video_strip", { id }),
   exportVideo: (id: string, segments: Segment[], path: string, kind: "mp4" | "gif", gifWidth?: number, gifFps?: number) =>

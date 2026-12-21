@@ -79,6 +79,21 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
 - **Search by text in the image.** Each capture is read with OCR on your
   computer (no internet, nothing uploaded), so typing "invoice declined" finds
   the screenshot with those words. App names and window titles are searchable too.
+- **Search by description**: "invoice from last week", "videos from today" or
+  "edited screenshots with kaffee" understand dates, kinds and words together.
+- **Auto-redact on capture** (Settings › Capturing): email addresses, card
+  numbers and faces are blurred the moment you snap, before the capture is
+  copied or opened. Faces are found on your computer with the SeetaFace model.
+- **Translate** in the editor: reads the words, translates them on your
+  computer and puts the translation in their place, in the same spot and
+  colours. Twelve languages; each one downloads once, then works offline.
+- **Copy as table**: copies a table in a screenshot as rows and columns, ready
+  to paste into Excel or Numbers.
+- **Compare two captures**: pick two in the library and click *Compare*. A new
+  capture boxes everything that changed in red.
+- **Automatic updates**: Framecap checks for a new version when it starts and
+  every 12 hours. Click *Install and restart* on the banner, or *Check now* in
+  Settings. Updates are signed and checked before they install.
 
 ## Install a test build
 
@@ -129,6 +144,12 @@ npm run tauri build    # installers for the current OS
 - **OCR**: Tesseract (WebAssembly) with bundled English data, fully offline.
 - **Editor**: a canvas editor in TypeScript; annotations are stored as JSON
   next to the original image.
+- **Faces**: [`rustface`](https://github.com/atomashpolskiy/rustface) with the
+  SeetaFace frontal model (BSD) built in.
+- **Translate**: Opus-MT models run with Transformers.js in a worker,
+  downloaded once from Hugging Face.
+- **Updates**: `tauri-plugin-updater`; CI signs the installers and publishes
+  `latest.json` with each release.
 
 | Path | What |
 |---|---|
