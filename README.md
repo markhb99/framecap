@@ -33,9 +33,12 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
 
 ## Install a test build
 
-Every push to `main` builds installers in GitHub Actions. Open the latest
-**Build** run, scroll to **Artifacts**, and download `Framecap-windows` or
-`Framecap-macos`.
+Every push to `main` publishes installers on the repo's
+[Releases](https://github.com/markhb99/framecap/releases) page:
+
+- **Windows:** `Framecap-<version>-windows-setup.exe`
+- **Mac:** `Framecap-<version>-mac.dmg` (or `-mac-app.zip` if the disk image
+  gives you trouble: double-click the zip and drag Framecap to Applications)
 
 The builds are not code-signed yet, so:
 

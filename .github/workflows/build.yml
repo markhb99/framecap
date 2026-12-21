@@ -1,5 +1,8 @@
 name: Build
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main]
@@ -63,11 +66,35 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npx tauri build ${{ matrix.args }}
+      - name: Collect installers with clear names
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p out
+          if [ "${{ matrix.name }}" = "macos" ]; then
+            B=src-tauri/target/universal-apple-darwin/release/bundle
+            cp "$(ls $B/dmg/*.dmg | head -1)" "out/Framecap-$VERSION-mac.dmg"
+            # A zip made with ditto keeps the app's permissions and signature.
+            ditto -c -k --keepParent "$B/macos/Framecap.app" "out/Framecap-$VERSION-mac-app.zip"
+          else
+            cp "$(ls src-tauri/target/release/bundle/nsis/*.exe | head -1)" "out/Framecap-$VERSION-windows-setup.exe"
+            cp "$(ls src-tauri/target/release/bundle/msi/*.msi | head -1)" "out/Framecap-$VERSION-windows.msi"
+          fi
+          ls -la out
       - uses: actions/upload-artifact@v4
         with:
           name: Framecap-${{ matrix.name }}
-          path: |
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          path: out/*
           if-no-files-found: error
+      - name: Publish to the GitHub release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: Framecap ${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          files: out/*
+          body: |
+            **Windows:** download `Framecap-${{ env.VERSION }}-windows-setup.exe` and run it.
+            **Mac:** download `Framecap-${{ env.VERSION }}-mac.dmg`, open it, drag Framecap to Applications, then see the README for first-launch steps.
