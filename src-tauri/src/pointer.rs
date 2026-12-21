@@ -71,10 +71,9 @@ pub fn draw(img: &mut RgbaImage, x: f64, y: f64, scale: f64) {
             }
             let (aw, ab, as_) = (white / n, black / n, shadow / n * 0.28);
             let px_ref = img.get_pixel_mut(px as u32, py as u32);
-            for c in 0..3 {
-                let v = px_ref.0[c] as f64;
-                let v = v * (1.0 - aw - ab - as_) + 255.0 * aw;
-                px_ref.0[c] = v.round().clamp(0.0, 255.0) as u8;
+            for ch in px_ref.0[..3].iter_mut() {
+                let v = *ch as f64 * (1.0 - aw - ab - as_) + 255.0 * aw;
+                *ch = v.round().clamp(0.0, 255.0) as u8;
             }
             px_ref.0[3] = 255;
         }
