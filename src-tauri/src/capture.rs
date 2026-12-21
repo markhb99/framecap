@@ -129,6 +129,25 @@ pub fn freeze_monitor_at(
     };
 
     let mut windows = Vec::new();
+    // Open drop-down and context menus come first, so clicking one takes
+    // the menu. With a cascade open, any part of it takes the whole cascade.
+    let to_image = |(x, y, w, h): (f64, f64, f64, f64)| {
+        clip_rect(
+            Rect { x: ((x - mx) * rx).round(), y: ((y - my) * ry).round(), w: (w * rx).round(), h: (h * ry).round() },
+            image.width() as f64,
+            image.height() as f64,
+        )
+    };
+    let menus: Vec<Rect> = open_menus().into_iter().filter_map(to_image).collect();
+    if menus.len() > 1 {
+        let x0 = menus.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
+        let y0 = menus.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
+        let x1 = menus.iter().map(|r| r.x + r.w).fold(0.0, f64::max);
+        let y1 = menus.iter().map(|r| r.y + r.h).fold(0.0, f64::max);
+        windows.push(WindowHit { rect: Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, app: "Menu".into(), title: String::new() });
+    } else if let Some(m) = menus.first() {
+        windows.push(WindowHit { rect: *m, app: "Menu".into(), title: String::new() });
+    }
     if let Ok(all) = Window::all() {
         for w in all {
             if w.is_minimized().unwrap_or(false) {
@@ -164,6 +183,37 @@ pub fn freeze_monitor_at(
         windows,
         screen,
     })
+}
+
+/// Visible classic Windows menus, as (x, y, width, height) in desktop pixels.
+#[cfg(target_os = "windows")]
+fn open_menus() -> Vec<(f64, f64, f64, f64)> {
+    use windows::core::w;
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowRect, IsWindowVisible};
+    let mut out = Vec::new();
+    let mut after: Option<HWND> = None;
+    // SAFETY: plain Win32 queries on window handles the system just gave us.
+    unsafe {
+        for _ in 0..32 {
+            let Ok(hwnd) = FindWindowExW(None, after, w!("#32768"), None) else { break };
+            if hwnd.is_invalid() {
+                break;
+            }
+            let mut r = RECT::default();
+            if IsWindowVisible(hwnd).as_bool() && GetWindowRect(hwnd, &mut r).is_ok() && r.right > r.left && r.bottom > r.top {
+                out.push((r.left as f64, r.top as f64, (r.right - r.left) as f64, (r.bottom - r.top) as f64));
+            }
+            after = Some(hwnd);
+        }
+    }
+    out
+}
+
+/// Other systems list menus as ordinary windows.
+#[cfg(not(target_os = "windows"))]
+fn open_menus() -> Vec<(f64, f64, f64, f64)> {
+    Vec::new()
 }
 
 fn is_system_surface(app: &str, title: &str) -> bool {

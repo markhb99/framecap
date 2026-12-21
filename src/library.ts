@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { api, fileUrl, hydrateIcons, prettyShortcut, toast, type CaptureMeta, type CaptureMode, type Settings } from "./ipc.ts";
+import { api, fileUrl, hydrateIcons, prettyShortcut, toast, type CaptureMeta, type CaptureMode, type Preset, type PresetMode, type Settings } from "./ipc.ts";
 import { icon } from "./icons.ts";
 import { runOcrQueue } from "./ocr.ts";
 
@@ -361,6 +361,10 @@ async function openSettings() {
   settings = await api.getSettings();
   for (const [id, key] of bindings) $<HTMLInputElement>(id).checked = Boolean(settings[key]);
   $<HTMLSelectElement>("set-delay").value = String(settings.captureDelay);
+  $<HTMLInputElement>("set-cursor").checked = settings.captureCursor;
+  $<HTMLInputElement>("set-fixed-w").value = String(settings.fixedWidth);
+  $<HTMLInputElement>("set-fixed-h").value = String(settings.fixedHeight);
+  renderPresetEditor();
   $<HTMLInputElement>("set-login").checked = await api.getLaunchAtLogin().catch(() => false);
   $("settings-backdrop").hidden = false;
   $("settings-close").focus();
@@ -371,11 +375,171 @@ function closeSettings() {
 async function saveSettings() {
   try {
     settings = await api.setSettings(settings);
-    updateTimerLabel();
   } catch (err) {
-    toast(`Couldn't save settings: ${err}`, false);
+    // Settings are saved even when a preset's hotkey is taken.
+    settings = await api.getSettings();
+    toast(String(err), false, undefined, 6000);
   }
+  updateTimerLabel();
+  renderPresetList();
 }
+$<HTMLInputElement>("set-cursor").addEventListener("change", (e) => {
+  settings.captureCursor = (e.target as HTMLInputElement).checked;
+  void saveSettings();
+});
+for (const [id, key] of [["set-fixed-w", "fixedWidth"], ["set-fixed-h", "fixedHeight"]] as const) {
+  $<HTMLInputElement>(id).addEventListener("change", (e) => {
+    const v = Math.round(Number((e.target as HTMLInputElement).value));
+    if (Number.isFinite(v) && v >= 16) settings[key] = Math.min(16000, v);
+    (e.target as HTMLInputElement).value = String(settings[key]);
+    void saveSettings();
+  });
+}
+
+// ---------------------------------------------------------------- presets
+
+const MODE_LABELS: Record<PresetMode, string> = {
+  region: "Area or window",
+  fullscreen: "Full screen",
+  scroll: "Scrolling",
+  text: "Grab text",
+  fixed: "Fixed size",
+  repeat: "Repeat last area",
+};
+const MODE_ICONS: Record<PresetMode, string> = {
+  region: "area",
+  fullscreen: "screen",
+  scroll: "scroll",
+  text: "grab_text",
+  fixed: "fixed",
+  repeat: "repeat",
+};
+const AFTER_LABELS = { editor: "Open the editor", copy: "Copy to clipboard", library: "Just save it" } as const;
+
+/** "CommandOrControl+Alt+KeyP" → "Ctrl+Alt+P". */
+function prettyAccel(accel: string): string {
+  if (!accel) return "";
+  return prettyShortcut(accel.replace(/Key([A-Z])\b/g, "$1").replace(/Digit(\d)\b/g, "$1"));
+}
+
+function renderPresetList() {
+  const list = $("preset-list");
+  list.replaceChildren();
+  for (const p of settings?.presets ?? []) {
+    const b = document.createElement("button");
+    b.className = "nav-item";
+    b.innerHTML = `<span data-icon="${MODE_ICONS[p.mode] ?? "bolt"}"></span><span class="name"></span><kbd class="count"></kbd>`;
+    b.querySelector(".name")!.textContent = p.name;
+    b.querySelector("kbd")!.textContent = prettyAccel(p.shortcut);
+    b.dataset.tip = `${MODE_LABELS[p.mode]}${p.delay ? `, ${p.delay}s delay` : ""} · ${AFTER_LABELS[p.after]}`;
+    b.addEventListener("click", () => void api.runPreset(p.id));
+    list.append(b);
+  }
+  hydrateIcons(list, (n) => icon(n, 16));
+}
+
+const options = (labels: Record<string, string>, value: string) =>
+  Object.entries(labels)
+    .map(([v, l]) => `<option value="${v}"${v === value ? " selected" : ""}>${l}</option>`)
+    .join("");
+
+let recording: { stop: () => void } | null = null;
+
+function renderPresetEditor() {
+  const box = $("preset-editor");
+  box.replaceChildren();
+  settings.presets.forEach((p, i) => {
+    const card = document.createElement("div");
+    card.className = "preset-card";
+    card.innerHTML = `
+      <div class="full"><input type="text" class="p-name" aria-label="Preset name" maxlength="60" />
+        <button class="ghost icon-only danger-text p-del" aria-label="Delete preset" data-tip="Delete preset"><span data-icon="trash"></span></button></div>
+      <label class="field">Capture<select class="p-mode">${options(MODE_LABELS, p.mode)}</select></label>
+      <label class="field">Delay<select class="p-delay">${options({ 0: "None", 1: "1 second", 3: "3 seconds", 5: "5 seconds", 10: "10 seconds" }, String(p.delay))}</select></label>
+      <label class="field">Then<select class="p-after">${options(AFTER_LABELS, p.after)}</select></label>
+      <div class="opts"><label><input type="checkbox" class="p-cursor" /> Include mouse pointer</label><span class="grow"></span>
+        <span class="muted small">Hotkey</span><button class="hotkey-btn p-key"></button></div>`;
+    const name = card.querySelector<HTMLInputElement>(".p-name")!;
+    name.value = p.name;
+    card.querySelector<HTMLInputElement>(".p-cursor")!.checked = p.cursor;
+    const keyBtn = card.querySelector<HTMLButtonElement>(".p-key")!;
+    const showKey = () => (keyBtn.textContent = p.shortcut ? prettyAccel(p.shortcut) : "None · click to set");
+    showKey();
+    const update = (patch: Partial<Preset>) => {
+      settings.presets[i] = { ...settings.presets[i], ...patch };
+      Object.assign(p, patch);
+      void saveSettings();
+    };
+    name.addEventListener("change", () => update({ name: name.value.trim() || "Preset" }));
+    card.querySelector<HTMLSelectElement>(".p-mode")!.addEventListener("change", (e) => update({ mode: (e.target as HTMLSelectElement).value as PresetMode }));
+    card.querySelector<HTMLSelectElement>(".p-delay")!.addEventListener("change", (e) => update({ delay: Number((e.target as HTMLSelectElement).value) }));
+    card.querySelector<HTMLSelectElement>(".p-after")!.addEventListener("change", (e) => update({ after: (e.target as HTMLSelectElement).value as Preset["after"] }));
+    card.querySelector<HTMLInputElement>(".p-cursor")!.addEventListener("change", (e) => update({ cursor: (e.target as HTMLInputElement).checked }));
+    card.querySelector(".p-del")!.addEventListener("click", () => {
+      settings.presets.splice(i, 1);
+      void saveSettings().then(renderPresetEditor);
+    });
+    keyBtn.addEventListener("click", () => {
+      recording?.stop();
+      keyBtn.classList.add("recording");
+      keyBtn.textContent = "Press keys… (Esc cancels, Backspace clears)";
+      const onKey = (e: KeyboardEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (["Control", "Meta", "Alt", "Shift"].includes(e.key)) return;
+        if (e.key === "Escape") return stop();
+        if (e.key === "Backspace" || e.key === "Delete") {
+          stop();
+          return update({ shortcut: "" }), showKey();
+        }
+        const mods = [e.ctrlKey || e.metaKey ? "CommandOrControl" : "", e.altKey ? "Alt" : "", e.shiftKey ? "Shift" : ""].filter(Boolean);
+        const fn = /^F\d+$/.test(e.code);
+        if (!mods.length && !fn) {
+          keyBtn.textContent = "Add Ctrl, Alt or Shift…";
+          return;
+        }
+        stop();
+        update({ shortcut: [...mods, e.code].join("+") });
+        showKey();
+      };
+      const stop = () => {
+        removeEventListener("keydown", onKey, true);
+        keyBtn.classList.remove("recording");
+        recording = null;
+        showKey();
+      };
+      addEventListener("keydown", onKey, true);
+      recording = { stop };
+    });
+    box.append(card);
+  });
+  hydrateIcons(box, (n) => icon(n, 16));
+}
+
+$("add-preset").addEventListener("click", () => {
+  settings.presets.push({
+    id: `p${Date.now().toString(36)}`,
+    name: "New preset",
+    mode: "region",
+    delay: 0,
+    cursor: false,
+    after: "editor",
+    shortcut: "",
+  });
+  void saveSettings().then(() => {
+    renderPresetEditor();
+    const cards = document.querySelectorAll<HTMLInputElement>(".preset-card .p-name");
+    cards[cards.length - 1]?.select();
+  });
+});
+$("manage-presets").addEventListener("click", () => {
+  void openSettings().then(() => $("presets-heading").scrollIntoView({ block: "start" }));
+});
+$("run-repeat").addEventListener("click", () => capture("repeat"));
+void listen<Settings>("settings-changed", (e) => {
+  settings = e.payload;
+  renderPresetList();
+});
 for (const [id, key] of bindings) {
   $<HTMLInputElement>(id).addEventListener("change", (e) => {
     (settings as unknown as Record<string, boolean>)[key] = (e.target as HTMLInputElement).checked;
@@ -429,7 +593,9 @@ void listen("library-changed", () => {
   }, 150);
 });
 void listen<string>("capture-error", (e) => toast(`Capture failed: ${e.payload}`, false));
-void listen("capture-saved", () => toast("Capture saved to the library"));
+void listen<[string, boolean]>("capture-saved", (e) =>
+  toast(e.payload?.[1] ? "Copied to the clipboard and saved to the library" : "Capture saved to the library"),
+);
 void listen("open-settings", () => void openSettings());
 
 async function start() {
@@ -446,6 +612,9 @@ async function start() {
   const textKey = prettyShortcut(s.text);
   $("set-kbd-scroll").textContent = scrollKey;
   $("set-kbd-text").textContent = textKey;
+  const repeatKey = prettyShortcut(s.repeat);
+  $("set-kbd-repeat").textContent = repeatKey;
+  $("kbd-repeat").textContent = repeatKey;
   $("mode-scroll").dataset.tip = `Capture a long page by scrolling it (${scrollKey})`;
   $("mode-text").dataset.tip = `Select an area and copy its words (${textKey})`;
   $("capture-full").dataset.tip = `Capture the whole screen (${fullKey})`;
@@ -453,6 +622,7 @@ async function start() {
   $("hotkey-hint").textContent = `${regionKey} area or window · ${fullKey} full screen · ${libKey} library`;
   settings = await api.getSettings();
   updateTimerLabel();
+  renderPresetList();
   await render();
   ocr();
 }

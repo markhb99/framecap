@@ -180,6 +180,8 @@ select {
 [data-tool="step"] { --tint: #f43f5e; }
 [data-tool="spotlight"] { --tint: #f59e0b; }
 [data-tool="magnify"] { --tint: #10b981; }
+[data-tool="move"] { --tint: #d946ef; }
+[data-icon="simplify"] { --tint: #6366f1; }
 
 [data-icon="all"], [data-icon="window"] { --tint: #3b82f6; }
 [data-icon="today"] { --tint: #10b981; }
@@ -189,6 +191,10 @@ select {
 [data-icon="settings"], [data-icon="keyboard"] { --tint: #64748b; }
 [data-icon="screen"] { --tint: #14b8a6; }
 [data-icon="scroll"] { --tint: #8b5cf6; }
+[data-icon="repeat"] { --tint: #ec4899; }
+[data-icon="bolt"] { --tint: #f59e0b; }
+[data-icon="fixed"] { --tint: #6366f1; }
+[data-icon="plus"] { --tint: var(--accent); }
 [data-icon="grab_text"] { --tint: #0ea5e9; }
 [data-icon="save"] { --tint: #10b981; }
 [data-icon="shield"] { --tint: #10b981; }

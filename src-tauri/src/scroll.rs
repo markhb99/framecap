@@ -16,7 +16,7 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::capture::{FrozenScreen, Rect, ScreenRef};
 use crate::stitch::{Step, Stitcher};
-use crate::{after_capture, store_capture, AppState};
+use crate::{after_capture, store_capture, AppState, Opts};
 
 pub const BAR_LABEL: &str = "scrollbar";
 pub const RUN: u8 = 0;
@@ -40,7 +40,7 @@ struct Status {
 }
 
 /// Starts a scrolling capture of `rect` (image pixels of the frozen screen).
-pub fn start(app: &AppHandle, frozen: &FrozenScreen, rect: Rect, source_app: String, title: String) {
+pub fn start(app: &AppHandle, frozen: &FrozenScreen, rect: Rect, source_app: String, title: String, opts: Opts) {
     let state = app.state::<AppState>();
     state.scroll_ctl.store(RUN, Ordering::SeqCst);
     // Where the selection sits on screen, in Tauri's logical units, so the
@@ -62,7 +62,7 @@ pub fn start(app: &AppHandle, frozen: &FrozenScreen, rect: Rect, source_app: Str
         }
         match result {
             Ok(Some(img)) => {
-                let saved = store_capture(&app, &img, &source_app, &title).and_then(|id| after_capture(&app, &id, &img));
+                let saved = store_capture(&app, &img, &source_app, &title).and_then(|id| after_capture(&app, &id, &img, opts));
                 if let Err(err) = saved {
                     let _ = app.emit("capture-error", err);
                 }

@@ -25,6 +25,7 @@ import {
   type Tool,
 } from "./model.ts";
 import { BACKGROUNDS } from "./render.ts";
+import { barColours, detectObject } from "./smart.ts";
 import { findSensitive, KIND_LABELS, type Finding, type FindingKind } from "./redact.ts";
 import { recognizeLines, recognizeText } from "../ocr.ts";
 import {
@@ -32,6 +33,7 @@ import {
   drawCropShade,
   drawScene,
   drawSelection,
+  pixelsOf,
   fontFor,
   handlesFor,
   renderFinal,
@@ -65,6 +67,7 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string; sepAfter?: 
   { tool: "step", label: "Step number", key: "N", help: "Click to drop numbered steps. They renumber themselves when you delete one.", sepAfter: true },
   { tool: "spotlight", label: "Spotlight", key: "S", help: "Drag around what matters. Everything else is dimmed." },
   { tool: "magnify", label: "Magnifier", key: "M", help: "Drag over a small detail to show it enlarged in a lens.", sepAfter: true },
+  { tool: "move", label: "Smart Move", key: "G", help: "Click a button, icon or word to lift it out of the screenshot, or drag a box around anything. Then drag it somewhere else; the gap behind it fills in.", sepAfter: true },
   { tool: "crop", label: "Crop", key: "C", help: "Drag to choose what to keep." },
 ];
 const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#14b8a6", "#2563eb", "#8b5cf6", "#ec4899", "#111111", "#ffffff"];
@@ -101,8 +104,8 @@ const OPTIONS: Record<Opt, ShapeKind[]> = {
   dashed: LINES,
   blurmode: ["blur"],
   zoom: ["magnify"],
-  opacity: [...LINES, "highlight", "text", "callout", "step"],
-  shadow: [...LINES, "text", "callout", "step"],
+  opacity: [...LINES, "highlight", "text", "callout", "step", "move"],
+  shadow: [...LINES, "text", "callout", "step", "move"],
 };
 const applies = (o: Opt, kind: string) => (OPTIONS[o] as string[]).includes(kind);
 
@@ -225,7 +228,8 @@ function syncToolbar() {
   $("opacity-value").textContent = `${op}%`;
   ($("opt-shadow") as HTMLInputElement).checked = Boolean(v("shadow", sel ? kind === "arrow" || kind === "callout" : style.shadow));
   const info = TOOLS.find((t) => t.tool === (sel ? "select" : tool))!;
-  $("tool-name").textContent = sel ? `Selected ${TOOLS.find((t) => t.tool === sel.kind)?.label.toLowerCase() ?? "mark"}` : info.label;
+  const selName = sel?.kind === "bar" ? "simplified word" : sel?.kind === "move" ? "moved piece" : TOOLS.find((t) => t.tool === sel?.kind)?.label.toLowerCase();
+  $("tool-name").textContent = sel ? `Selected ${selName ?? "mark"}` : info.label;
   $("tool-help").textContent = sel ? "Change its colour or size below, drag to move it, or press Delete." : info.help;
   const cropping = tool === "crop";
   $("crop-section").hidden = !cropping;
@@ -362,7 +366,7 @@ function draw() {
   const editingId = textEditing?.id;
   drawScene(ctx, img, editingId ? shapes.filter((s) => s.id !== editingId) : shapes);
   const s = selected();
-  if (s && tool === "select" && !textEditing) drawSelection(ctx, s, k);
+  if (s && (tool === "select" || (tool === "move" && s.kind === "move")) && !textEditing) drawSelection(ctx, s, k);
   if (tool === "crop") {
     const r = cropDraft ?? doc.crop;
     if (r) drawCropShade(ctx, img.width, img.height, r, k);
@@ -444,6 +448,20 @@ canvas.addEventListener("pointerdown", (e) => {
       startTextEdit({ id: newId(), kind: "text", x1: p.x, y1: p.y - fontSize() * 0.7, x2: p.x, y2: p.y, color, width: strokeWidth(), fontSize: fontSize(), text: "", ...styleFor("text") });
     return;
   }
+  if (tool === "move") {
+    // Grab a piece that's already lifted, or start choosing a new one.
+    const hit = shapeAt(doc.shapes.filter((s) => s.kind === "move"), p.x, p.y, 4 * k);
+    if (hit) {
+      selectedId = hit.id;
+      drag = { kind: "move", lx: p.x, ly: p.y, moved: false };
+      draw();
+      return;
+    }
+    selectedId = null;
+    draft = { id: newId(), kind: "rect", x1: p.x, y1: p.y, x2: p.x, y2: p.y, color: "#2f7df6", width: 1.5 * unit, dashed: true, shadow: false };
+    drag = { kind: "draw", sx: p.x, sy: p.y };
+    return;
+  }
   if (tool === "step") {
     const s: Shape = { id: newId(), kind: "step", x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, width: strokeWidth(), n: nextStepNumber(doc.shapes), ...styleFor("step") };
     doc = { ...doc, shapes: [...doc.shapes, s] };
@@ -522,6 +540,32 @@ canvas.addEventListener("pointerup", () => {
       id: newId(), kind: "callout", x1: box.x, y1: box.y, x2: tip.x, y2: tip.y,
       color, width: strokeWidth(), fontSize: fontSize(), text: "", ...styleFor("callout"),
     });
+    return;
+  }
+  if (d.kind === "draw" && draft && tool === "move") {
+    const box = normRect(draft.x1, draft.y1, draft.x2, draft.y2);
+    draft = null;
+    const clicked = box.w < 6 && box.h < 6;
+    const found = clicked ? detectObject(pixelsOf(img), box.x, box.y) : box;
+    const r = found && {
+      x: Math.max(0, Math.round(found.x)),
+      y: Math.max(0, Math.round(found.y)),
+      w: Math.round(Math.min(found.w, img.width - found.x)),
+      h: Math.round(Math.min(found.h, img.height - found.y)),
+    };
+    if (!r || r.w < 4 || r.h < 4) {
+      draw();
+      if (clicked) toast("Nothing to lift there. Drag a box around it instead.", false);
+      return;
+    }
+    const piece: Shape = {
+      id: newId(), kind: "move", x1: r.x, y1: r.y, x2: r.x + r.w, y2: r.y + r.h, src: r,
+      color, width: 0, ...styleFor("move"), shadow: false,
+    };
+    doc = { ...doc, shapes: [...doc.shapes, piece] };
+    selectedId = piece.id;
+    commit();
+    toast("Lifted out. Drag it anywhere.");
     return;
   }
   if (d.kind === "draw" && draft) {
@@ -811,6 +855,42 @@ function renderFindings() {
   results.append(apply);
 }
 $("redact-scan").addEventListener("click", () => void scanForPrivateInfo());
+
+/** Simplify: replaces every word with a soft bar in its own colours. */
+async function simplifyText() {
+  const btn = $("simplify") as HTMLButtonElement;
+  btn.disabled = true;
+  btn.lastChild!.textContent = "Reading the image…";
+  try {
+    const lines = await recognizeLines(await originalBlob());
+    const px = pixelsOf(img);
+    const taken = new Set(doc.shapes.filter((s) => s.kind === "bar").map((s) => `${s.x1},${s.y1}`));
+    const bars: Shape[] = [];
+    for (const line of lines) {
+      for (const w of line.words) {
+        if (!w.text.trim()) continue;
+        const r = { x: w.bbox.x0 - 1, y: w.bbox.y0 - 1, w: w.bbox.x1 - w.bbox.x0 + 2, h: w.bbox.y1 - w.bbox.y0 + 2 };
+        if (r.w < 3 || r.h < 4 || taken.has(`${r.x},${r.y}`)) continue;
+        const { bg, bar } = barColours(px, r);
+        bars.push({ id: newId(), kind: "bar", x1: r.x, y1: r.y, x2: r.x + r.w, y2: r.y + r.h, color: bar, bg, width: 0 });
+      }
+    }
+    if (!bars.length) {
+      toast("No text found to simplify.", false);
+      return;
+    }
+    doc = { ...doc, shapes: [...doc.shapes, ...bars] };
+    selectedId = null;
+    commit();
+    toast(`Simplified ${bars.length} word${bars.length === 1 ? "" : "s"}. Press Ctrl+Z to undo.`);
+  } catch (err) {
+    toast(`Couldn't read the image: ${err}`, false);
+  } finally {
+    btn.disabled = false;
+    btn.lastChild!.textContent = "Simplify text";
+  }
+}
+$("simplify").addEventListener("click", () => void simplifyText());
 
 $("copy-text").addEventListener("click", async () => {
   const btn = $("copy-text") as HTMLButtonElement;

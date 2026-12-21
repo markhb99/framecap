@@ -16,9 +16,11 @@ export type Tool =
   | "step"
   | "spotlight"
   | "magnify"
+  | "move"
   | "crop";
 
-export type ShapeKind = Exclude<Tool, "select" | "crop">;
+/** "bar" is made by Simplify, not drawn with a tool. */
+export type ShapeKind = Exclude<Tool, "select" | "crop"> | "bar";
 
 export interface Shape {
   id: string;
@@ -47,6 +49,10 @@ export interface Shape {
   blurMode?: BlurMode;
   /** Magnifier zoom factor. */
   zoom?: number;
+  /** Smart Move: where the piece was cut from; x1…y2 is where it sits now. */
+  src?: Rect;
+  /** Simplify bars: the background colour they cover the text with. */
+  bg?: string;
 }
 
 export type BlurMode = "pixelate" | "blur" | "redact";

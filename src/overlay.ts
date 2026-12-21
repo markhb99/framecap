@@ -27,6 +27,17 @@ let dragStart: { x: number; y: number } | null = null;
 let selection: R | null = null;
 let done = false;
 let cursor: { x: number; y: number } | null = null;
+/** Fixed-size mode: the box size in image pixels. */
+let fixed: [number, number] | null = null;
+
+/** The fixed-size box centred on the pointer and kept on screen, in CSS pixels. */
+function fixedBox(cx: number, cy: number): R {
+  const w = Math.min(fixed![0] / sx(), innerWidth);
+  const h = Math.min(fixed![1] / sy(), innerHeight);
+  const x = Math.max(0, Math.min(innerWidth - w, cx - w / 2));
+  const y = Math.max(0, Math.min(innerHeight - h, cy - h / 2));
+  return { x, y, w, h };
+}
 
 const LOUPE = 128; // magnifier size in CSS pixels
 const LOUPE_PX = 16; // screen pixels shown across it
@@ -123,7 +134,11 @@ function draw() {
     ctx.strokeStyle = ACCENT;
     ctx.lineWidth = selection ? 2 : 3;
     ctx.strokeRect(hole.x + 0.5, hole.y + 0.5, hole.w - 1, hole.h - 1);
-    const px = selection ? toPx(hole) : pxRects[windows.indexOf(hovered!)] ?? toPx(hole);
+    const px = fixed
+      ? { x: 0, y: 0, w: Math.min(fixed[0], img.naturalWidth), h: Math.min(fixed[1], img.naturalHeight) }
+      : selection
+        ? toPx(hole)
+        : (pxRects[windows.indexOf(hovered!)] ?? toPx(hole));
     sizeEl.hidden = false;
     sizeEl.textContent = `${Math.round(px.w)} × ${Math.round(px.h)}`;
     const above = hole.y > 30;
@@ -134,7 +149,7 @@ function draw() {
   }
   if (cursor) {
     if (!dragStart) drawCrosshair(cursor.x, cursor.y);
-    drawLoupe(cursor.x, cursor.y);
+    if (!fixed) drawLoupe(cursor.x, cursor.y);
   }
 }
 
@@ -162,6 +177,12 @@ async function cancel() {
 
 addEventListener("pointermove", (e) => {
   cursor = { x: e.clientX, y: e.clientY };
+  if (fixed) {
+    selection = fixedBox(e.clientX, e.clientY);
+    hovered = null;
+    draw();
+    return;
+  }
   if (dragStart) {
     selection = {
       x: Math.min(dragStart.x, e.clientX),
@@ -179,6 +200,15 @@ addEventListener("pointermove", (e) => {
 addEventListener("pointerdown", (e) => {
   if (e.button !== 0) {
     void cancel();
+    return;
+  }
+  if (fixed) {
+    const p = toPx(fixedBox(e.clientX, e.clientY));
+    const [fw, fh] = fixed;
+    const w = Math.min(fw, img.naturalWidth), h = Math.min(fh, img.naturalHeight);
+    const x = Math.max(0, Math.min(img.naturalWidth - w, Math.round(p.x)));
+    const y = Math.max(0, Math.min(img.naturalHeight - h, Math.round(p.y)));
+    void finish({ x, y, w, h });
     return;
   }
   dragStart = { x: e.clientX, y: e.clientY };
@@ -213,6 +243,10 @@ async function start() {
   try {
     const data = await api.getOverlay(token);
     if (data.mode === "text") hint.textContent = "Grab text: drag over the words you want · Click a window · Esc to cancel";
+    if (data.fixed) {
+      fixed = data.fixed;
+      hint.textContent = `Fixed size ${fixed[0]} × ${fixed[1]}: move the box and click to capture · Esc to cancel`;
+    }
     if (data.mode === "scroll") hint.textContent = "Scrolling capture: drag over the part that scrolls, or click a window · Esc to cancel";
     img.src = fileUrl(data.imagePath);
     await img.decode().catch(() => undefined);

@@ -38,6 +38,12 @@
           <button class="nav-item" data-view="edited"><span data-icon="edited"></span><span>Edited</span><span class="count" id="count-edited"></span></button>
         </nav>
 
+        <nav class="nav" aria-label="Presets">
+          <div class="nav-title nav-title-row"><span>Presets</span><button class="ghost tiny" id="manage-presets" data-tip="Add or change presets">Edit</button></div>
+          <button class="nav-item" id="run-repeat"><span data-icon="repeat"></span><span>Repeat last area</span><kbd class="count" id="kbd-repeat"></kbd></button>
+          <div id="preset-list"></div>
+        </nav>
+
         <div class="spacer"></div>
         <div class="sidebar-foot">
           <button class="nav-item" id="open-folder"><span data-icon="folder"></span><span>Open captures folder</span></button>
@@ -88,6 +94,10 @@
           <label class="row"><div><div>Launch Framecap when I sign in</div><div class="muted small">Starts quietly in the tray, ready for your hotkeys.</div></div><span class="switch"><input type="checkbox" id="set-login" /><span></span></span></label>
           <label class="row"><div><div>Show the library when Framecap starts</div></div><span class="switch"><input type="checkbox" id="set-show" /><span></span></span></label>
           <label class="row"><div><div>Hide in the tray when minimised</div><div class="muted small">Off keeps Framecap on the taskbar. Closing this window always keeps it running in the tray.</div></div><span class="switch"><input type="checkbox" id="set-tray" /><span></span></span></label>
+          <h3>Capturing</h3>
+          <label class="row"><div><div>Include the mouse pointer</div><div class="muted small">Draws the pointer where it was. Presets can choose for themselves.</div></div><span class="switch"><input type="checkbox" id="set-cursor" /><span></span></span></label>
+          <div class="row"><div><div>Fixed-size box</div><div class="muted small">For "Fixed size" captures, in pixels.</div></div>
+            <span class="size-inputs"><input type="number" id="set-fixed-w" min="16" max="16000" /><span class="muted">×</span><input type="number" id="set-fixed-h" min="16" max="16000" /></span></div>
           <h3>After a capture</h3>
           <label class="row"><div>Open the editor</div><span class="switch"><input type="checkbox" id="set-editor" /><span></span></span></label>
           <label class="row"><div>Copy it to the clipboard</div><span class="switch"><input type="checkbox" id="set-copy" /><span></span></span></label>
@@ -99,7 +109,12 @@
           <div class="row"><div>Scrolling capture</div><kbd id="set-kbd-scroll"></kbd></div>
           <div class="row"><div>Grab text</div><kbd id="set-kbd-text"></kbd></div>
           <div class="row"><div>Open this library from anywhere</div><kbd id="set-kbd-lib"></kbd></div>
-          <div class="row"><div>While selecting</div><span class="muted small">Click a window to take it · Enter for the full screen · Esc to cancel</span></div>
+          <div class="row"><div>Repeat the last area</div><kbd id="set-kbd-repeat"></kbd></div>
+          <div class="row"><div>While selecting</div><span class="muted small">Click a window or open menu to take it · Enter for the full screen · Esc to cancel</span></div>
+          <h3 id="presets-heading">Presets</h3>
+          <p class="muted small preset-intro">A preset saves a way of capturing, such as "menu with a 3 second delay, straight to the clipboard". Give one a hotkey to run it from anywhere.</p>
+          <div id="preset-editor"></div>
+          <button id="add-preset" class="add-preset"><span data-icon="plus"></span>Add preset</button>
         </div>
       </div>
     </div>

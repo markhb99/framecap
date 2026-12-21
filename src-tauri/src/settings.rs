@@ -17,6 +17,66 @@ pub struct Settings {
     pub capture_delay: u32,
     /// Show the library when the app starts (off when launched at login).
     pub show_library_on_start: bool,
+    /// Draw the mouse pointer into captures.
+    pub capture_cursor: bool,
+    /// Size of the fixed-size capture box, in screen pixels.
+    pub fixed_width: u32,
+    pub fixed_height: u32,
+    /// Saved capture setups, each optionally on its own hotkey.
+    pub presets: Vec<Preset>,
+}
+
+/// A saved capture setup.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Preset {
+    pub id: String,
+    pub name: String,
+    /// region, fullscreen, scroll, text, fixed or repeat.
+    pub mode: String,
+    pub delay: u32,
+    pub cursor: bool,
+    /// What happens after: editor, copy or library.
+    pub after: String,
+    /// A global hotkey such as "CommandOrControl+Alt+1", or empty.
+    pub shortcut: String,
+}
+
+impl Default for Preset {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: "New preset".into(),
+            mode: "region".into(),
+            delay: 0,
+            cursor: false,
+            after: "editor".into(),
+            shortcut: String::new(),
+        }
+    }
+}
+
+fn starter_presets() -> Vec<Preset> {
+    vec![
+        Preset {
+            id: "menu".into(),
+            name: "Menu (3 second delay)".into(),
+            delay: 3,
+            ..Preset::default()
+        },
+        Preset {
+            id: "copy-area".into(),
+            name: "Area straight to clipboard".into(),
+            after: "copy".into(),
+            ..Preset::default()
+        },
+        Preset {
+            id: "fixed".into(),
+            name: "Fixed size 1280 × 720".into(),
+            mode: "fixed".into(),
+            ..Preset::default()
+        },
+    ]
 }
 
 impl Default for Settings {
@@ -27,6 +87,10 @@ impl Default for Settings {
             open_editor_after_capture: true,
             capture_delay: 0,
             show_library_on_start: true,
+            capture_cursor: false,
+            fixed_width: 1280,
+            fixed_height: 720,
+            presets: starter_presets(),
         }
     }
 }
@@ -51,6 +115,21 @@ pub fn save(dir: &Path, s: &Settings) -> std::io::Result<()> {
 
 pub fn sanitize(mut s: Settings) -> Settings {
     s.capture_delay = s.capture_delay.min(30);
+    s.fixed_width = s.fixed_width.clamp(16, 16_000);
+    s.fixed_height = s.fixed_height.clamp(16, 16_000);
+    for (i, p) in s.presets.iter_mut().enumerate() {
+        p.delay = p.delay.min(30);
+        if p.id.is_empty() {
+            p.id = format!("preset-{i}");
+        }
+        if !matches!(p.mode.as_str(), "region" | "fullscreen" | "scroll" | "text" | "fixed" | "repeat") {
+            p.mode = "region".into();
+        }
+        if !matches!(p.after.as_str(), "editor" | "copy" | "library") {
+            p.after = "editor".into();
+        }
+        p.shortcut = p.shortcut.trim().to_string();
+    }
     s
 }
 
@@ -63,6 +142,17 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"captureDelay": 5}"#).unwrap();
         assert_eq!(s.capture_delay, 5);
         assert!(s.open_editor_after_capture);
+    }
+
+    #[test]
+    fn presets_are_cleaned_up() {
+        let s: Settings = serde_json::from_str(r#"{"presets":[{"name":"x","mode":"bogus","after":"?","delay":99}]}"#).unwrap();
+        let s = sanitize(s);
+        assert_eq!(s.presets[0].mode, "region");
+        assert_eq!(s.presets[0].after, "editor");
+        assert_eq!(s.presets[0].delay, 30);
+        assert!(!s.presets[0].id.is_empty());
+        assert_eq!(Settings::default().presets.len(), 3);
     }
 
     #[test]

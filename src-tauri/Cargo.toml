@@ -1,6 +1,6 @@
 [package]
 name = "framecap"
-version = "0.3.0"
+version = "0.4.0"
 description = "Fast, private screenshot capture and markup"
 authors = ["Mark"]
 edition = "2024"
@@ -33,6 +33,9 @@ arboard = "3"
 uuid = { version = "1", features = ["v4"] }
 log = "0.4"
 enigo = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSResponder"] }

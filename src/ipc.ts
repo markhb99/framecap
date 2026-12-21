@@ -19,6 +19,23 @@ export interface Settings {
   openEditorAfterCapture: boolean;
   captureDelay: number;
   showLibraryOnStart: boolean;
+  captureCursor: boolean;
+  fixedWidth: number;
+  fixedHeight: number;
+  presets: Preset[];
+}
+
+export type PresetMode = "region" | "fullscreen" | "scroll" | "text" | "fixed" | "repeat";
+
+export interface Preset {
+  id: string;
+  name: string;
+  mode: PresetMode;
+  delay: number;
+  cursor: boolean;
+  after: "editor" | "copy" | "library";
+  /** A Tauri accelerator such as "CommandOrControl+Alt+1", or "". */
+  shortcut: string;
 }
 
 export interface WindowHit {
@@ -27,11 +44,13 @@ export interface WindowHit {
   title: string;
 }
 
-export type CaptureMode = "region" | "fullscreen" | "text" | "scroll";
+export type CaptureMode = "region" | "fullscreen" | "text" | "scroll" | "fixed" | "repeat";
 
 export interface OverlayData {
   imagePath: string;
   mode: CaptureMode;
+  /** Fixed-size mode: the box in image pixels. */
+  fixed: [number, number] | null;
   width: number;
   height: number;
   windows: WindowHit[];
@@ -74,7 +93,8 @@ export const api = {
   getLaunchAtLogin: () => invoke<boolean>("get_launch_at_login"),
   setLaunchAtLogin: (enabled: boolean) => invoke<boolean>("set_launch_at_login", { enabled }),
   openDataFolder: () => invoke<void>("open_data_folder"),
-  getShortcuts: () => invoke<{ region: string; fullScreen: string; library: string; text: string; scroll: string }>("get_shortcuts"),
+  getShortcuts: () => invoke<{ region: string; fullScreen: string; library: string; text: string; scroll: string; repeat: string }>("get_shortcuts"),
+  runPreset: (id: string) => invoke<void>("run_preset", { id }),
   scrollControl: (action: "done" | "cancel") => invoke<void>("scroll_control", { action }),
   getOverlay: (token: string) => invoke<OverlayData>("get_overlay", { token }),
   finishRegion: (token: string, rect: WindowHit["rect"] | null) =>

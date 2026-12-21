@@ -19,6 +19,22 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
   yourself while the bar shows and press Done.
 - **Grab Text** (`Ctrl+Alt+T`, `⌘⌥T`): drag over any words on screen and
   they're read on your computer and copied to the clipboard, ready to edit.
+- **Fixed-size capture**: a box of an exact size (1280 × 720 by default,
+  change it in Settings) follows the mouse; click to take it.
+- **Repeat last area** (`Ctrl+Alt+R`, `⌘⌥R`) takes the same area again at once.
+- **Mouse pointer**: turn on "Include the mouse pointer" in Settings, or per
+  preset, and the pointer is drawn into the capture where it was.
+- **Menus**: press the hotkey while a menu is open (or use the "Menu (3 second
+  delay)" preset) and click the menu to take just it. On Windows an open
+  cascade of menus is taken as one.
+- **Presets**: saved ways of capturing (mode, delay, pointer, and whether to open
+  the editor, copy or just save), each with an optional hotkey. Run them from
+  the sidebar, the tray menu or their hotkey; edit them in Settings.
+- **Smart Move** (`G` in the editor): click a button, icon or word to lift it
+  out, or drag a box around anything, then drag it elsewhere. The gap behind it
+  is filled in from its surroundings.
+- **Simplify**: turns every word into a soft bar in its own colours, so a
+  screenshot shows the layout without details that go out of date.
 - **Open the library from anywhere** with `Ctrl+Alt+L` (`⌘⌥L`).
 - **Editor** with arrow (one or two heads), line, freehand pen, box and
   ellipse (outline or filled), highlighter, blur (pixelate, smooth blur or

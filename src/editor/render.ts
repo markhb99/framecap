@@ -1,3 +1,4 @@
+import { fillHole } from "./smart.ts";
 import { bounds, calloutBox, lensCircle, normRect, stepRadius, type Doc, type Frame, type Rect, type Shape } from "./model.ts";
 
 export type Source = CanvasImageSource & { width: number; height: number };
@@ -292,6 +293,19 @@ export function drawShape(ctx: CanvasRenderingContext2D, img: Source, s: Shape) 
     case "blur":
       drawPixelate(ctx, img, normRect(s.x1, s.y1, s.x2, s.y2), s.blurMode);
       break;
+    case "bar": {
+      // Simplify: cover the words, then draw a soft rounded bar in their place.
+      const r = normRect(s.x1, s.y1, s.x2, s.y2);
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = s.bg ?? "#ffffff";
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      const h = Math.max(3, r.h * 0.5);
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.roundRect(r.x + 1, r.y + (r.h - h) / 2, Math.max(2, r.w - 2), h, h / 2);
+      ctx.fill();
+      break;
+    }
     case "text": {
       const size = s.fontSize ?? 28;
       ctx.font = fontFor(size);
@@ -329,9 +343,63 @@ export function drawShape(ctx: CanvasRenderingContext2D, img: Source, s: Shape) 
   ctx.restore();
 }
 
+// ---- Smart Move: holes are filled from the original pixels, cached per image.
+const pixelCache = new WeakMap<object, ImageData>();
+const holeCache = new WeakMap<object, Map<string, HTMLCanvasElement>>();
+
+export function pixelsOf(img: Source): ImageData {
+  let d = pixelCache.get(img);
+  if (!d) {
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0);
+    d = g.getImageData(0, 0, img.width, img.height);
+    pixelCache.set(img, d);
+  }
+  return d;
+}
+
+function holeFor(img: Source, r: Rect): HTMLCanvasElement {
+  let m = holeCache.get(img);
+  if (!m) holeCache.set(img, (m = new Map()));
+  const key = `${r.x},${r.y},${r.w},${r.h}`;
+  let c = m.get(key);
+  if (!c) {
+    const fill = fillHole(pixelsOf(img), r);
+    c = document.createElement("canvas");
+    c.width = Math.max(1, fill.rect.w);
+    c.height = Math.max(1, fill.rect.h);
+    if (fill.rect.w && fill.rect.h) c.getContext("2d")!.putImageData(new ImageData(fill.data, fill.rect.w, fill.rect.h), 0, 0);
+    m.set(key, c);
+  }
+  return c;
+}
+
+/** Lifts Smart Move pieces: fills where they were, then draws them where they are. */
+function drawMoves(ctx: CanvasRenderingContext2D, img: Source, moves: Shape[]) {
+  for (const s of moves) if (s.src) ctx.drawImage(holeFor(img, s.src), s.src.x, s.src.y);
+  for (const s of moves) {
+    if (!s.src) continue;
+    const d = normRect(s.x1, s.y1, s.x2, s.y2);
+    ctx.save();
+    ctx.globalAlpha = s.opacity ?? 1;
+    if (s.shadow) {
+      ctx.shadowColor = "rgba(0,0,0,0.28)";
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+    }
+    ctx.drawImage(img, s.src.x, s.src.y, s.src.w, s.src.h, d.x, d.y, d.w, d.h);
+    ctx.restore();
+  }
+}
+
 /** Draws the capture and its shapes in image coordinates. */
 export function drawScene(ctx: CanvasRenderingContext2D, img: Source, shapes: Shape[]) {
   ctx.drawImage(img, 0, 0);
+  const moves = shapes.filter((s) => s.kind === "move");
+  if (moves.length) drawMoves(ctx, img, moves);
   // Blurs hide the original pixels first, so a magnifier can't reveal them.
   const blurs = shapes.filter((s) => s.kind === "blur");
   for (const s of blurs) drawShape(ctx, img, s);
@@ -346,7 +414,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, img: Source, shapes: Sh
     lensSource = base;
   }
   drawSpotlights(ctx, img, shapes.filter((s) => s.kind === "spotlight"));
-  for (const s of shapes) if (s.kind !== "blur") drawShape(ctx, lensSource, s);
+  for (const s of shapes) if (s.kind !== "blur" && s.kind !== "move") drawShape(ctx, lensSource, s);
 }
 let base: HTMLCanvasElement | null = null;
 
