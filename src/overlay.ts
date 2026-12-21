@@ -15,6 +15,76 @@ let hovered: WindowHit | null = null;
 let dragStart: { x: number; y: number } | null = null;
 let selection: R | null = null;
 let done = false;
+let cursor: { x: number; y: number } | null = null;
+
+const LOUPE = 128; // magnifier size in CSS pixels
+const LOUPE_PX = 16; // screen pixels shown across it
+
+/** A magnified view of the pixels under the cursor, for exact selections. */
+function drawLoupe(cx: number, cy: number) {
+  const scale = img.naturalWidth / innerWidth || 1;
+  const ix = Math.round(cx * scale);
+  const iy = Math.round(cy * scale);
+  let lx = cx + 24;
+  let ly = cy + 24;
+  if (lx + LOUPE > innerWidth - 4) lx = cx - 24 - LOUPE;
+  if (ly + LOUPE + 22 > innerHeight - 4) ly = cy - 24 - LOUPE - 22;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(lx, ly, LOUPE, LOUPE, 10);
+  ctx.fillStyle = "#000";
+  ctx.fill();
+  ctx.clip();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, ix - LOUPE_PX / 2, iy - LOUPE_PX / 2, LOUPE_PX, LOUPE_PX, lx, ly, LOUPE, LOUPE);
+  const cell = LOUPE / LOUPE_PX;
+  ctx.strokeStyle = "rgba(255,255,255,0.08)";
+  ctx.lineWidth = 1;
+  for (let i = 1; i < LOUPE_PX; i++) {
+    ctx.beginPath();
+    ctx.moveTo(lx + i * cell, ly);
+    ctx.lineTo(lx + i * cell, ly + LOUPE);
+    ctx.moveTo(lx, ly + i * cell);
+    ctx.lineTo(lx + LOUPE, ly + i * cell);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(37,99,235,0.9)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(lx + LOUPE / 2 - cell / 2, ly + LOUPE / 2 - cell / 2, cell, cell);
+  ctx.restore();
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(lx, ly, LOUPE, LOUPE, 10);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(20,20,24,0.88)";
+  ctx.beginPath();
+  ctx.roundRect(lx, ly + LOUPE + 4, LOUPE, 20, 6);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.font = "11px -apple-system, 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(`${ix}, ${iy}`, lx + LOUPE / 2, ly + LOUPE + 14);
+  ctx.restore();
+}
+
+/** Thin full-screen guide lines through the cursor. */
+function drawCrosshair(cx: number, cy: number) {
+  ctx.save();
+  ctx.lineWidth = 1;
+  for (const [style, off] of [["rgba(0,0,0,0.5)", 1], ["rgba(255,255,255,0.85)", 0]] as const) {
+    ctx.strokeStyle = style;
+    ctx.beginPath();
+    ctx.moveTo(0, Math.round(cy) + 0.5 + off);
+    ctx.lineTo(innerWidth, Math.round(cy) + 0.5 + off);
+    ctx.moveTo(Math.round(cx) + 0.5 + off, 0);
+    ctx.lineTo(Math.round(cx) + 0.5 + off, innerHeight);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 
 function resize() {
   const dpr = window.devicePixelRatio || 1;
@@ -45,6 +115,10 @@ function draw() {
   } else {
     sizeEl.hidden = true;
   }
+  if (cursor) {
+    if (!dragStart) drawCrosshair(cursor.x, cursor.y);
+    drawLoupe(cursor.x, cursor.y);
+  }
 }
 
 function windowAt(x: number, y: number): WindowHit | null {
@@ -69,6 +143,7 @@ async function cancel() {
 }
 
 addEventListener("pointermove", (e) => {
+  cursor = { x: e.clientX, y: e.clientY };
   if (dragStart) {
     selection = {
       x: Math.min(dragStart.x, e.clientX),

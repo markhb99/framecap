@@ -9,32 +9,71 @@
     <script type="module" src="/src/editor/editor.ts"></script>
   </head>
   <body class="editor">
-    <header class="toolbar">
-      <div class="group" id="tools" role="toolbar" aria-label="Tools"></div>
-      <div class="spacer"></div>
-      <div class="group">
-        <button id="undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
-        <button id="redo" class="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
+    <header class="etop">
+      <div class="cluster">
+        <button id="undo" class="ghost icon-only" data-tip="Undo (Ctrl+Z)" aria-label="Undo"><span data-icon="undo"></span></button>
+        <button id="redo" class="ghost icon-only" data-tip="Redo (Ctrl+Shift+Z)" aria-label="Redo"><span data-icon="redo"></span></button>
       </div>
-      <div class="group">
-        <button id="copy" class="primary" title="Copy to clipboard (Ctrl+C)">Copy</button>
-        <button id="saveas" title="Save as a file (Ctrl+S)">Save as…</button>
+      <div class="divider"></div>
+      <div class="cluster zoom" aria-label="Zoom">
+        <button id="zoom-out" class="ghost icon-only" data-tip="Zoom out (Ctrl+−)" aria-label="Zoom out"><span data-icon="zoom_out"></span></button>
+        <button id="zoom-label" class="ghost zoom-label" data-tip="Fit to window (Ctrl+0)">100%</button>
+        <button id="zoom-in" class="ghost icon-only" data-tip="Zoom in (Ctrl+=)" aria-label="Zoom in"><span data-icon="zoom_in"></span></button>
+      </div>
+      <div class="doc-title" id="doc-title"></div>
+      <div class="cluster">
+        <span class="save-state muted" id="save-state"></span>
+        <button id="saveas" data-tip="Save as a PNG or JPEG file (Ctrl+S)"><span data-icon="save"></span>Save as…</button>
+        <button id="copy" class="primary" data-tip="Copy the finished image (Ctrl+C)"><span data-icon="copy"></span>Copy</button>
       </div>
     </header>
-    <div class="props" id="props">
-      <div class="group" id="colors" aria-label="Colour"></div>
-      <div class="group" id="widths" aria-label="Thickness"></div>
-      <div class="group" id="crop-actions" hidden>
-        <span class="muted">Drag over the image to crop.</span>
-        <button id="clear-crop">Remove crop</button>
-      </div>
-      <div class="spacer"></div>
-      <span class="muted" id="status"></span>
+
+    <div class="ebody">
+      <nav class="rail" id="tools" role="toolbar" aria-label="Tools" aria-orientation="vertical"></nav>
+
+      <main id="stage">
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="canvas"></canvas>
+          <textarea id="text-input" spellcheck="false" hidden></textarea>
+        </div>
+      </main>
+
+      <aside class="panel">
+        <section id="style-section">
+          <h3 id="tool-name">Arrow</h3>
+          <p class="muted small" id="tool-help"></p>
+          <div class="field">
+            <div class="label">Colour</div>
+            <div class="swatches" id="colors"></div>
+          </div>
+          <div class="field">
+            <div class="label" id="width-label">Thickness</div>
+            <div class="segmented" id="widths"></div>
+          </div>
+        </section>
+        <section id="crop-section" hidden>
+          <h3>Crop</h3>
+          <p class="muted small">Drag over the image to choose what to keep. Press Esc when you're done.</p>
+          <button id="clear-crop" class="full">Remove crop</button>
+        </section>
+        <section id="selection-section" hidden>
+          <h3>Selected</h3>
+          <div class="btn-row">
+            <button id="front">Bring to front</button>
+            <button id="delete-shape" class="danger-text"><span data-icon="trash"></span>Delete</button>
+          </div>
+        </section>
+        <div class="spacer"></div>
+        <section class="details">
+          <h3>Details</h3>
+          <dl>
+            <dt>Size</dt><dd id="d-size"></dd>
+            <dt>From</dt><dd id="d-source"></dd>
+            <dt>Captured</dt><dd id="d-when"></dd>
+          </dl>
+        </section>
+      </aside>
     </div>
-    <main id="stage">
-      <canvas id="canvas"></canvas>
-      <textarea id="text-input" spellcheck="false" hidden></textarea>
-    </main>
     <div id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

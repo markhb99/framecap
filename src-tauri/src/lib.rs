@@ -1,5 +1,6 @@
 mod capture;
 mod library;
+mod settings;
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -11,11 +12,13 @@ use capture::{FrozenScreen, Rect, WindowHit};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ImageEncoder, RgbaImage};
 use library::{CaptureMeta, Library, NewCapture, OcrJob};
+use settings::Settings;
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub const REGION_SHORTCUT: &str = "CommandOrControl+Shift+1";
@@ -25,6 +28,13 @@ struct AppState {
     library: Mutex<Library>,
     frozen: Mutex<HashMap<String, FrozenScreen>>,
     cache_dir: PathBuf,
+    data_dir: PathBuf,
+    settings: Mutex<Settings>,
+    capturing: std::sync::atomic::AtomicBool,
+}
+
+fn settings(app: &AppHandle) -> Settings {
+    app.state::<AppState>().settings.lock().unwrap().clone()
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -59,17 +69,60 @@ enum Mode {
 
 /// Freezes the monitor under the cursor. Region mode then shows the overlay;
 /// full-screen mode stores the shot right away and opens the editor.
-fn begin_capture(app: &AppHandle, mode: Mode) {
-    if app.get_webview_window("overlay").is_some() {
+/// `delay` overrides the capture timer from Settings, in seconds.
+fn begin_capture(app: &AppHandle, mode: Mode, delay: Option<u32>) {
+    use std::sync::atomic::Ordering;
+    let state = app.state::<AppState>();
+    if app.get_webview_window("overlay").is_some() || state.capturing.swap(true, Ordering::SeqCst) {
         return;
     }
+    let delay = delay.unwrap_or_else(|| settings(app).capture_delay);
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(err) = run_capture(&app, mode) {
+        for left in (1..=delay).rev() {
+            let _ = app.emit("capture-countdown", left);
+            set_tray_tooltip(&app, &format!("Framecap: capturing in {left}…"));
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        set_tray_tooltip(&app, "Framecap");
+        let result = run_capture(&app, mode);
+        app.state::<AppState>().capturing.store(false, Ordering::SeqCst);
+        if let Err(err) = result {
             log::error!("capture failed: {err}");
             let _ = app.emit("capture-error", err);
         }
     });
+}
+
+fn set_tray_tooltip(app: &AppHandle, text: &str) {
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(text));
+    }
+}
+
+/// What happens once a capture is in the library, per the person's settings.
+fn after_capture(app: &AppHandle, id: &str, img: &RgbaImage) -> CmdResult<()> {
+    let s = settings(app);
+    if s.copy_after_capture
+        && let Err(err) = copy_rgba(img.clone()) {
+            log::warn!("copy after capture failed: {err}");
+        }
+    if s.open_editor_after_capture {
+        open_editor(app, id)?;
+    } else {
+        let _ = app.emit("capture-saved", id);
+    }
+    Ok(())
+}
+
+fn copy_rgba(img: RgbaImage) -> CmdResult<()> {
+    let mut cb = arboard::Clipboard::new().map_err(e)?;
+    cb.set_image(arboard::ImageData {
+        width: img.width() as usize,
+        height: img.height() as usize,
+        bytes: img.into_raw().into(),
+    })
+    .map_err(e)
 }
 
 fn run_capture(app: &AppHandle, mode: Mode) -> CmdResult<()> {
@@ -93,7 +146,7 @@ fn run_capture(app: &AppHandle, mode: Mode) -> CmdResult<()> {
     match mode {
         Mode::FullScreen => {
             let id = store_capture(app, &frozen.image, "", "")?;
-            open_editor(app, &id)?;
+            after_capture(app, &id, &frozen.image)?;
         }
         Mode::Region => {
             let token = uuid::Uuid::new_v4().to_string();
@@ -251,18 +304,57 @@ async fn finish_region(app: AppHandle, token: String, rect: Option<Rect>) -> Cmd
     });
     let (source_app, title) = source.map(|s| (s.app.as_str(), s.title.as_str())).unwrap_or(("", ""));
     let id = store_capture(&app, &img, source_app, title)?;
-    open_editor(&app, &id)?;
+    after_capture(&app, &id, &img)?;
     Ok(id)
 }
 
 /// Starts a capture from a button. The calling window hides first so it
 /// isn't in the shot.
 #[tauri::command]
-async fn start_capture(app: AppHandle, window: tauri::Window, mode: String) -> CmdResult<()> {
+async fn start_capture(
+    app: AppHandle,
+    window: tauri::Window,
+    mode: String,
+    delay: Option<u32>,
+) -> CmdResult<()> {
     let _ = window.hide();
     std::thread::sleep(Duration::from_millis(250));
-    begin_capture(&app, if mode == "fullscreen" { Mode::FullScreen } else { Mode::Region });
+    begin_capture(&app, if mode == "fullscreen" { Mode::FullScreen } else { Mode::Region }, delay);
     Ok(())
+}
+
+#[tauri::command]
+fn get_settings(state: tauri::State<AppState>) -> Settings {
+    state.settings.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn set_settings(app: AppHandle, new: Settings, state: tauri::State<AppState>) -> CmdResult<Settings> {
+    let new = settings::sanitize(new);
+    settings::save(&state.data_dir, &new).map_err(e)?;
+    *state.settings.lock().unwrap() = new.clone();
+    let _ = app.emit("settings-changed", &new);
+    Ok(new)
+}
+
+#[tauri::command]
+fn get_launch_at_login(app: AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_launch_at_login(app: AppHandle, enabled: bool) -> CmdResult<bool> {
+    let al = app.autolaunch();
+    if enabled { al.enable() } else { al.disable() }.map_err(e)?;
+    Ok(al.is_enabled().unwrap_or(enabled))
+}
+
+#[tauri::command]
+fn open_data_folder(app: AppHandle, state: tauri::State<AppState>) -> CmdResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_path(state.data_dir.join("captures").to_string_lossy(), None::<&str>)
+        .map_err(e)
 }
 
 #[tauri::command]
@@ -353,14 +445,7 @@ fn save_edit(app: AppHandle, request: Request, state: tauri::State<AppState>) ->
 #[tauri::command]
 fn copy_image(request: Request) -> CmdResult<()> {
     let png = raw_body(&request)?;
-    let img = image::load_from_memory(&png).map_err(e)?.to_rgba8();
-    let mut cb = arboard::Clipboard::new().map_err(e)?;
-    cb.set_image(arboard::ImageData {
-        width: img.width() as usize,
-        height: img.height() as usize,
-        bytes: img.into_raw().into(),
-    })
-    .map_err(e)
+    copy_rgba(image::load_from_memory(&png).map_err(e)?.to_rgba8())
 }
 
 #[tauri::command]
@@ -370,14 +455,7 @@ fn copy_capture(id: String, state: tauri::State<AppState>) -> CmdResult<()> {
         let meta = lib.get(&id).map_err(e)?.ok_or("Capture not found")?;
         PathBuf::from(meta.image_path)
     };
-    let img = image::open(path).map_err(e)?.to_rgba8();
-    let mut cb = arboard::Clipboard::new().map_err(e)?;
-    cb.set_image(arboard::ImageData {
-        width: img.width() as usize,
-        height: img.height() as usize,
-        bytes: img.into_raw().into(),
-    })
-    .map_err(e)
+    copy_rgba(image::open(path).map_err(e)?.to_rgba8())
 }
 
 /// Writes the image to a path the person chose in the save dialog. The format
@@ -466,21 +544,41 @@ fn percent_decode(s: &str) -> String {
 // ---------------------------------------------------------------- app setup
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let region = MenuItem::with_id(app, "region", "Capture region", true, Some(REGION_SHORTCUT))?;
+    let region = MenuItem::with_id(app, "region", "Capture area or window", true, Some(REGION_SHORTCUT))?;
     let full = MenuItem::with_id(app, "fullscreen", "Capture full screen", true, Some(FULLSCREEN_SHORTCUT))?;
-    let library = MenuItem::with_id(app, "library", "Open library", true, None::<&str>)?;
+    let delayed = MenuItem::with_id(app, "region-delay", "Capture area in 5 seconds", true, None::<&str>)?;
+    let library = MenuItem::with_id(app, "library", "Open Framecap", true, None::<&str>)?;
+    let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Framecap", true, None::<&str>)?;
-    let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&region, &full, &library, &sep, &quit])?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&region, &full, &delayed, &sep1, &library, &prefs, &sep2, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Framecap")
         .menu(&menu)
+        .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "region" => begin_capture(app, Mode::Region),
-            "fullscreen" => begin_capture(app, Mode::FullScreen),
+            "region" => begin_capture(app, Mode::Region, None),
+            "fullscreen" => begin_capture(app, Mode::FullScreen, None),
+            "region-delay" => begin_capture(app, Mode::Region, Some(5)),
             "library" => show_library(app),
+            "settings" => {
+                show_library(app);
+                let _ = app.emit_to("library", "open-settings", ());
+            }
             "quit" => app.exit(0),
             _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            // A left click on the tray icon opens the library, like Snagit.
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_library(tray.app_handle());
+            }
         });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
@@ -492,6 +590,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // Starting Framecap again just brings the open one forward.
+            show_library(app);
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
@@ -502,9 +608,9 @@ pub fn run() {
                     }
                     let s = shortcut.into_string().to_lowercase();
                     if s.contains("digit2") || s.contains("+2") {
-                        begin_capture(app, Mode::FullScreen);
+                        begin_capture(app, Mode::FullScreen, None);
                     } else {
-                        begin_capture(app, Mode::Region);
+                        begin_capture(app, Mode::Region, None);
                     }
                 })
                 .build(),
@@ -513,11 +619,19 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let cache_dir = app.path().app_cache_dir()?;
             let library = Library::open(&data_dir).map_err(|err| format!("Could not open the library: {err}"))?;
+            let prefs = settings::load(&data_dir);
+            let start_hidden = std::env::args().any(|a| a == "--minimized") || !prefs.show_library_on_start;
             app.manage(AppState {
                 library: Mutex::new(library),
                 frozen: Mutex::new(HashMap::new()),
                 cache_dir,
+                data_dir: data_dir.clone(),
+                settings: Mutex::new(prefs),
+                capturing: std::sync::atomic::AtomicBool::new(false),
             });
+            if !start_hidden {
+                show_library(app.handle());
+            }
 
             let handle = app.handle();
             build_tray(handle)?;
@@ -535,12 +649,24 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the library keeps the app running in the tray.
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == "library" {
+            if window.label() != "library" {
+                return;
+            }
+            match event {
+                // Closing the library keeps Framecap running in the tray.
+                tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     let _ = window.hide();
                 }
+                // Minimising hides it to the tray too, if the person wants that.
+                tauri::WindowEvent::Resized(_) => {
+                    let to_tray = settings(window.app_handle()).minimize_to_tray;
+                    if to_tray && window.is_minimized().unwrap_or(false) {
+                        let _ = window.hide();
+                    }
+                }
+                _ => {}
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_overlay,
@@ -559,6 +685,11 @@ pub fn run() {
             set_ocr_text,
             open_capture,
             get_shortcuts,
+            get_settings,
+            set_settings,
+            get_launch_at_login,
+            set_launch_at_login,
+            open_data_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Framecap");

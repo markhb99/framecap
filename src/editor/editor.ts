@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { api, canvasToPng } from "../ipc.ts";
+import { api, canvasToPng, hydrateIcons, toast } from "../ipc.ts";
+import { icon } from "../icons.ts";
 import {
   History,
   isEmpty,
@@ -32,67 +33,57 @@ const canvas = document.getElementById("canvas") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
 const stage = document.getElementById("stage") as HTMLElement;
 const textInput = document.getElementById("text-input") as HTMLTextAreaElement;
-const statusEl = document.getElementById("status")!;
-const toastEl = document.getElementById("toast")!;
+const wrap = document.getElementById("canvas-wrap") as HTMLElement;
+const saveState = document.getElementById("save-state")!;
+const zoomLabel = document.getElementById("zoom-label") as HTMLButtonElement;
+const $ = (id: string) => document.getElementById(id) as HTMLElement;
+hydrateIcons(document, icon);
 
 // ---------------------------------------------------------------- toolbar
 
-const ICONS: Record<string, string> = {
-  select: '<path d="M5 3l14 8-6 1.5L10 19z"/>',
-  arrow: '<path d="M5 19L19 5M10 5h9v9"/>',
-  line: '<path d="M5 19L19 5"/>',
-  rect: '<rect x="4" y="6" width="16" height="12" rx="2"/>',
-  ellipse: '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>',
-  highlight: '<path d="M4 20h16M7 15l7-9 4 3-7 9H7z"/>',
-  blur: '<path d="M4 4h4v4H4zM12 4h4v4h-4zM8 8h4v4H8zM16 8h4v4h-4zM4 12h4v4H4zM12 12h4v4h-4zM8 16h4v4H8zM16 16h4v4h-4z"/>',
-  text: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
-  step: '<circle cx="12" cy="12" r="8.5"/><path d="M11 9l2-1v8"/>',
-  crop: '<path d="M7 3v14h14M3 7h14v14"/>',
-  undo: '<path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/>',
-  redo: '<path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3"/>',
-};
-const svg = (name: string) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-
-const TOOLS: { tool: Tool; label: string; key: string }[] = [
-  { tool: "select", label: "Select and move", key: "V" },
-  { tool: "arrow", label: "Arrow", key: "A" },
-  { tool: "line", label: "Line", key: "L" },
-  { tool: "rect", label: "Box", key: "R" },
-  { tool: "ellipse", label: "Ellipse", key: "E" },
-  { tool: "highlight", label: "Highlight", key: "H" },
-  { tool: "blur", label: "Blur (pixelate)", key: "B" },
-  { tool: "text", label: "Text", key: "T" },
-  { tool: "step", label: "Step number", key: "N" },
-  { tool: "crop", label: "Crop", key: "C" },
+const TOOLS: { tool: Tool; label: string; key: string; help: string; sepAfter?: boolean }[] = [
+  { tool: "select", label: "Select", key: "V", help: "Click a mark to select it, drag to move it, or drag a handle to resize. Double-click text to edit it.", sepAfter: true },
+  { tool: "arrow", label: "Arrow", key: "A", help: "Drag to draw an arrow. Hold Shift for straight angles." },
+  { tool: "line", label: "Line", key: "L", help: "Drag to draw a line. Hold Shift for straight angles." },
+  { tool: "rect", label: "Box", key: "R", help: "Drag to draw a box. Hold Shift for a square." },
+  { tool: "ellipse", label: "Ellipse", key: "E", help: "Drag to draw an ellipse. Hold Shift for a circle.", sepAfter: true },
+  { tool: "highlight", label: "Highlight", key: "H", help: "Drag over text to highlight it like a marker pen." },
+  { tool: "blur", label: "Blur", key: "B", help: "Drag over anything private to pixelate it. The original stays on your computer only.", sepAfter: true },
+  { tool: "text", label: "Text", key: "T", help: "Click to add text. Ctrl+Enter or Esc to finish." },
+  { tool: "step", label: "Step number", key: "N", help: "Click to drop numbered steps. They renumber themselves when you delete one.", sepAfter: true },
+  { tool: "crop", label: "Crop", key: "C", help: "Drag to choose what to keep." },
 ];
-const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#2f7df6", "#8b5cf6", "#111111", "#ffffff"];
+const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#14b8a6", "#2563eb", "#8b5cf6", "#ec4899", "#111111", "#ffffff"];
 const WIDTHS = [2, 4, 8];
 
 // Thickness and text size follow the screen's pixel density, so a mark looks
-// the same on a Retina screen as on a standard one.
+// the same on a high-DPI screen as on a standard one.
 const unit = Math.max(1, Math.round(window.devicePixelRatio || 1));
 
-let tool: Tool = "arrow";
-let color = COLORS[0];
-let widthIdx = 1;
+let tool: Tool = (localStorage.getItem("tool") as Tool) || "arrow";
+if (tool === "crop" || !TOOLS.some((t) => t.tool === tool)) tool = "arrow";
+let color = localStorage.getItem("color") || COLORS[0];
+let widthIdx = Number(localStorage.getItem("width") ?? 1) || 1;
 
 const toolButtons = new Map<Tool, HTMLButtonElement>();
-const toolsEl = document.getElementById("tools")!;
+const toolsEl = $("tools");
 for (const t of TOOLS) {
   const b = document.createElement("button");
-  b.className = "icon";
-  b.innerHTML = svg(t.tool);
-  b.title = `${t.label} (${t.key})`;
+  b.innerHTML = icon(t.tool, 20);
+  b.dataset.tip = `${t.label}  ${t.key}`;
+  b.dataset.tipSide = "right";
   b.setAttribute("aria-label", t.label);
   b.addEventListener("click", () => setTool(t.tool));
   toolsEl.append(b);
   toolButtons.set(t.tool, b);
+  if (t.sepAfter) {
+    const sep = document.createElement("div");
+    sep.className = "sep";
+    toolsEl.append(sep);
+  }
 }
-(document.getElementById("undo") as HTMLButtonElement).innerHTML = svg("undo");
-(document.getElementById("redo") as HTMLButtonElement).innerHTML = svg("redo");
 
-const colorsEl = document.getElementById("colors")!;
+const colorsEl = $("colors");
 const colorButtons: HTMLButtonElement[] = COLORS.map((c) => {
   const b = document.createElement("button");
   b.className = "swatch";
@@ -102,11 +93,10 @@ const colorButtons: HTMLButtonElement[] = COLORS.map((c) => {
   colorsEl.append(b);
   return b;
 });
-const widthsEl = document.getElementById("widths")!;
+const widthsEl = $("widths");
 const widthButtons: HTMLButtonElement[] = WIDTHS.map((w, i) => {
   const b = document.createElement("button");
-  b.className = "width-btn";
-  b.innerHTML = `<span style="height:${w + 1}px"></span>`;
+  b.dataset.w = String(w);
   b.setAttribute("aria-label", ["Thin", "Medium", "Thick"][i]);
   b.addEventListener("click", () => setWidth(i));
   widthsEl.append(b);
@@ -116,14 +106,26 @@ const widthButtons: HTMLButtonElement[] = WIDTHS.map((w, i) => {
 function syncToolbar() {
   for (const [t, b] of toolButtons) b.setAttribute("aria-pressed", String(t === tool));
   colorButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(COLORS[i] === color)));
-  widthButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === widthIdx)));
+  const sel = selected();
+  const kind = sel?.kind ?? tool;
+  const isText = kind === "text";
+  widthButtons.forEach((b, i) => {
+    b.setAttribute("aria-pressed", String(i === widthIdx));
+    b.innerHTML = isText
+      ? `<span class="t" style="font-size:${[11, 14, 18][i]}px">A</span>`
+      : `<span class="bar" style="height:${WIDTHS[i] + 1}px"></span>`;
+  });
+  $("width-label").textContent = isText ? "Text size" : kind === "step" ? "Marker size" : "Thickness";
+  const info = TOOLS.find((t) => t.tool === (sel ? "select" : tool))!;
+  $("tool-name").textContent = sel ? `Selected ${TOOLS.find((t) => t.tool === sel.kind)?.label.toLowerCase() ?? "mark"}` : info.label;
+  $("tool-help").textContent = sel ? "Change its colour or size below, drag to move it, or press Delete." : info.help;
   const cropping = tool === "crop";
-  document.getElementById("crop-actions")!.hidden = !cropping;
-  colorsEl.hidden = cropping;
-  widthsEl.hidden = cropping;
-  (document.getElementById("clear-crop") as HTMLButtonElement).disabled = !doc.crop;
-  (document.getElementById("undo") as HTMLButtonElement).disabled = !history.canUndo;
-  (document.getElementById("redo") as HTMLButtonElement).disabled = !history.canRedo;
+  $("crop-section").hidden = !cropping;
+  $("style-section").hidden = cropping || (tool === "select" && !sel);
+  $("selection-section").hidden = !sel || tool !== "select";
+  ($("clear-crop") as HTMLButtonElement).disabled = !doc?.crop;
+  ($("undo") as HTMLButtonElement).disabled = !history?.canUndo;
+  ($("redo") as HTMLButtonElement).disabled = !history?.canRedo;
   canvas.style.cursor = tool === "select" ? "default" : tool === "text" ? "text" : "crosshair";
 }
 
@@ -149,6 +151,7 @@ function commit() {
 function setTool(t: Tool) {
   finishTextEdit();
   tool = t;
+  if (t !== "crop") localStorage.setItem("tool", t);
   if (t !== "select") selectedId = null;
   layout();
   syncToolbar();
@@ -163,12 +166,14 @@ function updateSelected(patch: Partial<Shape>) {
 
 function setColor(c: string) {
   color = c;
+  localStorage.setItem("color", c);
   updateSelected({ color: c });
   syncToolbar();
 }
 
 function setWidth(i: number) {
   widthIdx = i;
+  localStorage.setItem("width", String(i));
   const s = selected();
   if (s) updateSelected(s.kind === "text" ? { fontSize: fontSize() } : { width: strokeWidth() });
   syncToolbar();
@@ -183,24 +188,58 @@ function viewRect(): Rect {
 }
 
 let k = 1; // image pixels per CSS pixel
+let zoom: number | "fit" = "fit"; // 1 = 100%, one image pixel per screen pixel
+
+function fitScale(v: Rect) {
+  const dpr = window.devicePixelRatio || 1;
+  const availW = stage.clientWidth - 56;
+  const availH = stage.clientHeight - 56;
+  return Math.min(1 / dpr, availW / v.w, availH / v.h);
+}
 
 function layout() {
   const v = viewRect();
+  const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(v.w);
   canvas.height = Math.round(v.h);
-  const availW = stage.clientWidth - 48;
-  const availH = stage.clientHeight - 48;
-  const dpr = window.devicePixelRatio || 1;
-  // Show at actual size when it fits, otherwise shrink to fit.
-  const scale = Math.min(1 / dpr, availW / v.w, availH / v.h) * 1;
-  const cssW = Math.max(1, v.w * Math.max(scale, 0.01));
-  const cssH = Math.max(1, v.h * Math.max(scale, 0.01));
+  const scale = Math.max(0.02, zoom === "fit" ? fitScale(v) : zoom / dpr);
+  const cssW = Math.max(1, v.w * scale);
+  const cssH = Math.max(1, v.h * scale);
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
   k = v.w / cssW;
-  statusEl.textContent = `${Math.round((doc.crop ?? v).w)} × ${Math.round((doc.crop ?? v).h)} px · ${Math.round((1 / k) * dpr * 100)}%`;
+  zoomLabel.textContent = `${Math.round(scale * dpr * 100)}%`;
+  const size = doc.crop ?? { w: img.width, h: img.height };
+  $("d-size").textContent = `${Math.round(size.w)} × ${Math.round(size.h)} px`;
   draw();
 }
+
+function setZoom(z: number | "fit") {
+  const dpr = window.devicePixelRatio || 1;
+  const current = zoom === "fit" ? fitScale(viewRect()) * dpr : zoom;
+  zoom = z === "fit" ? "fit" : Math.min(8, Math.max(0.1, z));
+  if (z !== "fit" && Math.abs((zoom as number) - current) < 0.001) return;
+  layout();
+}
+const ZOOM_STEPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
+function zoomStep(dir: 1 | -1) {
+  const dpr = window.devicePixelRatio || 1;
+  const current = zoom === "fit" ? fitScale(viewRect()) * dpr : zoom;
+  const next = dir > 0 ? ZOOM_STEPS.find((z) => z > current + 0.001) : [...ZOOM_STEPS].reverse().find((z) => z < current - 0.001);
+  if (next) setZoom(next);
+}
+$("zoom-in").addEventListener("click", () => zoomStep(1));
+$("zoom-out").addEventListener("click", () => zoomStep(-1));
+zoomLabel.addEventListener("click", () => setZoom("fit"));
+stage.addEventListener(
+  "wheel",
+  (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    zoomStep(e.deltaY < 0 ? 1 : -1);
+  },
+  { passive: false },
+);
 
 let draft: Shape | null = null;
 let cropDraft: Rect | null = null;
@@ -280,7 +319,12 @@ canvas.addEventListener("pointerdown", (e) => {
     }
     const hit = shapeAt(doc.shapes, p.x, p.y, 6 * k);
     selectedId = hit?.id ?? null;
-    if (hit) drag = { kind: "move", lx: p.x, ly: p.y, moved: false };
+    if (hit) {
+      drag = { kind: "move", lx: p.x, ly: p.y, moved: false };
+      // Picking a mark makes its colour and size the current ones.
+      color = hit.color;
+    }
+    syncToolbar();
     draw();
     return;
   }
@@ -386,13 +430,13 @@ function startTextEdit(s: Shape) {
   textEditing = s;
   selectedId = s.id;
   const r = canvas.getBoundingClientRect();
-  const sr = stage.getBoundingClientRect();
+  const wr = wrap.getBoundingClientRect();
   const v = viewRect();
   const size = (s.fontSize ?? fontSize()) / k;
   textInput.hidden = false;
   textInput.value = s.text ?? "";
-  textInput.style.left = `${r.left - sr.left + (s.x1 - v.x) / k}px`;
-  textInput.style.top = `${r.top - sr.top + (s.y1 - v.y) / k}px`;
+  textInput.style.left = `${r.left - wr.left + (s.x1 - v.x) / k}px`;
+  textInput.style.top = `${r.top - wr.top + (s.y1 - v.y) / k}px`;
   textInput.style.font = fontFor(size);
   textInput.style.color = s.color;
   autosizeText();
@@ -445,7 +489,7 @@ let saveTimer: number | undefined;
 let saving: Promise<void> = Promise.resolve();
 
 function scheduleSave() {
-  statusEl.dataset.saved = "no";
+  saveState.textContent = "Saving…";
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => void saveNow(), 500);
 }
@@ -458,20 +502,13 @@ async function saveNow() {
     try {
       if (isEmpty(snapshot)) await api.saveEdit(id, "null", new Uint8Array());
       else await api.saveEdit(id, JSON.stringify(snapshot), await canvasToPng(renderFinal(img, snapshot)));
-      statusEl.dataset.saved = "yes";
+      saveState.textContent = "Saved to library";
     } catch (err) {
-      toast(`Couldn't save: ${err}`);
+      saveState.textContent = "Not saved";
+      toast(`Couldn't save: ${err}`, false);
     }
   });
   await saving;
-}
-
-let toastTimer: number | undefined;
-function toast(msg: string) {
-  toastEl.textContent = msg;
-  toastEl.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 1800);
 }
 
 async function copy() {
@@ -480,7 +517,7 @@ async function copy() {
     await api.copyImage(await canvasToPng(renderFinal(img, doc)));
     toast("Copied to clipboard");
   } catch (err) {
-    toast(`Couldn't copy: ${err}`);
+    toast(`Couldn't copy: ${err}`, false);
   }
 }
 
@@ -499,7 +536,7 @@ async function saveAs() {
     await api.exportImage(path, await canvasToPng(renderFinal(img, doc)));
     toast("Saved");
   } catch (err) {
-    toast(`Couldn't save: ${err}`);
+    toast(`Couldn't save: ${err}`, false);
   }
 }
 
@@ -526,6 +563,20 @@ document.getElementById("undo")!.addEventListener("click", undo);
 document.getElementById("redo")!.addEventListener("click", redo);
 document.getElementById("copy")!.addEventListener("click", () => void copy());
 document.getElementById("saveas")!.addEventListener("click", () => void saveAs());
+function deleteSelected() {
+  if (!selectedId) return;
+  doc = { ...doc, shapes: doc.shapes.filter((s) => s.id !== selectedId) };
+  selectedId = null;
+  commit();
+}
+$("delete-shape").addEventListener("click", deleteSelected);
+$("front").addEventListener("click", () => {
+  const s = selected();
+  if (!s) return;
+  doc = { ...doc, shapes: [...doc.shapes.filter((x) => x.id !== s.id), s] };
+  commit();
+});
+
 document.getElementById("clear-crop")!.addEventListener("click", () => {
   doc = { ...doc, crop: null };
   history.push(doc);
@@ -553,14 +604,25 @@ addEventListener("keydown", (e) => {
   } else if (mod && key === "s") {
     e.preventDefault();
     void saveAs();
+  } else if (mod && (e.key === "=" || e.key === "+")) {
+    e.preventDefault();
+    zoomStep(1);
+  } else if (mod && e.key === "-") {
+    e.preventDefault();
+    zoomStep(-1);
+  } else if (mod && e.key === "0") {
+    e.preventDefault();
+    setZoom("fit");
+  } else if (mod && e.key === "1") {
+    e.preventDefault();
+    setZoom(1);
   } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
     e.preventDefault();
-    doc = { ...doc, shapes: doc.shapes.filter((s) => s.id !== selectedId) };
-    selectedId = null;
-    commit();
+    deleteSelected();
   } else if (e.key === "Escape") {
     if (tool === "crop") setTool("select");
     selectedId = null;
+    syncToolbar();
     draw();
   } else if (e.key.startsWith("Arrow") && selectedId) {
     e.preventDefault();
@@ -592,15 +654,21 @@ async function start() {
     img = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
     doc = parseDoc(detail.annotations);
     history = new History(JSON.stringify(doc));
-    const when = new Date(detail.meta.createdAt).toLocaleString();
+    const when = new Date(detail.meta.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     const source = detail.meta.sourceTitle || detail.meta.sourceApp;
-    void getCurrentWindow().setTitle(source ? `${source} · ${when}` : `Capture · ${when}`);
+    const title = source || "Screen capture";
+    $("doc-title").textContent = title;
+    $("d-source").textContent = [detail.meta.sourceApp, detail.meta.sourceTitle].filter(Boolean).join(" · ") || "Screen";
+    $("d-source").title = $("d-source").textContent ?? "";
+    $("d-when").textContent = when;
+    saveState.textContent = isEmpty(doc) ? "" : "Saved to library";
+    void getCurrentWindow().setTitle(`${title} · Framecap`);
     syncToolbar();
     layout();
     canvas.tabIndex = 0;
     canvas.focus();
   } catch (err) {
-    statusEl.textContent = `Couldn't open this capture: ${err}`;
+    $("doc-title").textContent = `Couldn't open this capture: ${err}`;
   }
 }
 

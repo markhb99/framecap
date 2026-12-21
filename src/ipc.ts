@@ -13,6 +13,14 @@ export interface CaptureMeta {
   thumbPath: string;
 }
 
+export interface Settings {
+  minimizeToTray: boolean;
+  copyAfterCapture: boolean;
+  openEditorAfterCapture: boolean;
+  captureDelay: number;
+  showLibraryOnStart: boolean;
+}
+
 export interface WindowHit {
   rect: { x: number; y: number; w: number; h: number };
   app: string;
@@ -53,7 +61,13 @@ export const api = {
   pendingOcr: () => invoke<{ id: string; path: string }[]>("pending_ocr"),
   setOcrText: (id: string, text: string) => invoke<void>("set_ocr_text", { id, text }),
   openCapture: (id: string) => invoke<void>("open_capture", { id }),
-  startCapture: (mode: "region" | "fullscreen") => invoke<void>("start_capture", { mode }),
+  startCapture: (mode: "region" | "fullscreen", delay?: number) =>
+    invoke<void>("start_capture", { mode, delay: delay ?? null }),
+  getSettings: () => invoke<Settings>("get_settings"),
+  setSettings: (s: Settings) => invoke<Settings>("set_settings", { new: s }),
+  getLaunchAtLogin: () => invoke<boolean>("get_launch_at_login"),
+  setLaunchAtLogin: (enabled: boolean) => invoke<boolean>("set_launch_at_login", { enabled }),
+  openDataFolder: () => invoke<void>("open_data_folder"),
   getShortcuts: () => invoke<{ region: string; fullScreen: string }>("get_shortcuts"),
   getOverlay: (token: string) => invoke<OverlayData>("get_overlay", { token }),
   finishRegion: (token: string, rect: WindowHit["rect"] | null) =>
@@ -84,4 +98,26 @@ export async function canvasToPng(c: HTMLCanvasElement): Promise<Uint8Array> {
     c.toBlob((b) => (b ? res(b) : rej(new Error("Could not encode image"))), "image/png"),
   );
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** Fills every element with a data-icon attribute with that icon. */
+export function hydrateIcons(root: ParentNode = document, iconFn: (n: string) => string) {
+  root.querySelectorAll<HTMLElement>("[data-icon]").forEach((el) => {
+    el.innerHTML = iconFn(el.dataset.icon!);
+  });
+}
+
+let toastTimer: number | undefined;
+export function toast(msg: string, ok = true) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.innerHTML = ok
+    ? '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+    : "";
+  const span = document.createElement("span");
+  span.textContent = msg;
+  el.append(span);
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove("show"), 2000);
 }

@@ -16,11 +16,12 @@
         "label": "library",
         "title": "Framecap",
         "url": "index.html",
-        "width": 1100,
-        "height": 760,
-        "minWidth": 520,
-        "minHeight": 400,
-        "center": true
+        "width": 1200,
+        "height": 800,
+        "minWidth": 720,
+        "minHeight": 480,
+        "center": true,
+        "visible": false
       }
     ],
     "security": {
@@ -34,7 +35,10 @@
       },
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/**", "$APPCACHE/**"]
+        "scope": [
+          "$APPDATA/**",
+          "$APPCACHE/**"
+        ]
       }
     }
   },
