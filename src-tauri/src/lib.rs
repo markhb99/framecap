@@ -23,6 +23,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub const REGION_SHORTCUT: &str = "CommandOrControl+Shift+1";
 pub const FULLSCREEN_SHORTCUT: &str = "CommandOrControl+Shift+2";
+pub const LIBRARY_SHORTCUT: &str = "CommandOrControl+Alt+L";
 
 struct AppState {
     library: Mutex<Library>,
@@ -540,6 +541,7 @@ async fn open_capture(app: AppHandle, id: String) -> CmdResult<()> {
 struct Shortcuts {
     region: &'static str,
     full_screen: &'static str,
+    library: &'static str,
 }
 
 #[tauri::command]
@@ -547,6 +549,7 @@ fn get_shortcuts() -> Shortcuts {
     Shortcuts {
         region: REGION_SHORTCUT,
         full_screen: FULLSCREEN_SHORTCUT,
+        library: LIBRARY_SHORTCUT,
     }
 }
 
@@ -634,7 +637,9 @@ pub fn run() {
                         return;
                     }
                     let s = shortcut.into_string().to_lowercase();
-                    if s.contains("digit2") || s.contains("+2") {
+                    if s.ends_with("keyl") || s.ends_with("+l") {
+                        show_library(app);
+                    } else if s.contains("digit2") || s.contains("+2") {
                         begin_capture(app, Mode::FullScreen, None);
                     } else {
                         begin_capture(app, Mode::Region, None);
@@ -663,7 +668,7 @@ pub fn run() {
             let handle = app.handle();
             build_tray(handle)?;
             let gs = handle.global_shortcut();
-            for s in [REGION_SHORTCUT, FULLSCREEN_SHORTCUT] {
+            for s in [REGION_SHORTCUT, FULLSCREEN_SHORTCUT, LIBRARY_SHORTCUT] {
                 if let Err(err) = gs.register(s) {
                     log::warn!("could not register {s}: {err}");
                 }
@@ -685,9 +690,9 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.hide();
                 }
-                // Minimising hides it to the tray too, if the person wants that.
+                // Minimising keeps it on the taskbar unless the person chose to hide it.
                 tauri::WindowEvent::Resized(_) => {
-                    let to_tray = settings(window.app_handle()).minimize_to_tray;
+                    let to_tray = settings(window.app_handle()).hide_on_minimize;
                     if to_tray && window.is_minimized().unwrap_or(false) {
                         let _ = window.hide();
                     }

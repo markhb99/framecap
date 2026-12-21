@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// Hide the library to the tray when it is minimised.
-    pub minimize_to_tray: bool,
+    /// Hide the library to the tray when it is minimised, instead of the taskbar.
+    pub hide_on_minimize: bool,
     /// Put every new capture on the clipboard straight away.
     pub copy_after_capture: bool,
     /// Open the editor after each capture.
@@ -22,7 +22,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            minimize_to_tray: true,
+            hide_on_minimize: false,
             copy_after_capture: false,
             open_editor_after_capture: true,
             capture_delay: 0,

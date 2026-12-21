@@ -14,7 +14,7 @@ export interface CaptureMeta {
 }
 
 export interface Settings {
-  minimizeToTray: boolean;
+  hideOnMinimize: boolean;
   copyAfterCapture: boolean;
   openEditorAfterCapture: boolean;
   captureDelay: number;
@@ -71,7 +71,7 @@ export const api = {
   getLaunchAtLogin: () => invoke<boolean>("get_launch_at_login"),
   setLaunchAtLogin: (enabled: boolean) => invoke<boolean>("set_launch_at_login", { enabled }),
   openDataFolder: () => invoke<void>("open_data_folder"),
-  getShortcuts: () => invoke<{ region: string; fullScreen: string }>("get_shortcuts"),
+  getShortcuts: () => invoke<{ region: string; fullScreen: string; library: string }>("get_shortcuts"),
   getOverlay: (token: string) => invoke<OverlayData>("get_overlay", { token }),
   finishRegion: (token: string, rect: WindowHit["rect"] | null) =>
     invoke<string>("finish_region", { token, rect }),

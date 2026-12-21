@@ -59,12 +59,12 @@ function drawLoupe(cx: number, cy: number) {
     ctx.lineTo(lx + LOUPE, ly + i * cell);
     ctx.stroke();
   }
-  ctx.strokeStyle = "rgba(37,99,235,0.9)";
+  ctx.strokeStyle = ACCENT;
   ctx.lineWidth = 2;
   ctx.strokeRect(lx + LOUPE / 2 - cell / 2, ly + LOUPE / 2 - cell / 2, cell, cell);
   ctx.restore();
   ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.strokeStyle = ACCENT;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.roundRect(lx, ly, LOUPE, LOUPE, 10);
@@ -81,11 +81,14 @@ function drawLoupe(cx: number, cy: number) {
   ctx.restore();
 }
 
+/** Capture accent: bright amber, readable on light and dark screens. */
+const ACCENT = "#ffb000";
+
 /** Thin full-screen guide lines through the cursor. */
 function drawCrosshair(cx: number, cy: number) {
   ctx.save();
   ctx.lineWidth = 1;
-  for (const [style, off] of [["rgba(0,0,0,0.5)", 1], ["rgba(255,255,255,0.85)", 0]] as const) {
+  for (const [style, off] of [["rgba(0,0,0,0.55)", 1], [ACCENT, 0]] as const) {
     ctx.strokeStyle = style;
     ctx.beginPath();
     ctx.moveTo(0, Math.round(cy) + 0.5 + off);
@@ -114,8 +117,11 @@ function draw() {
   if (hole) ctx.rect(hole.x, hole.y, hole.w, hole.h);
   ctx.fill("evenodd");
   if (hole) {
-    ctx.strokeStyle = selection ? "#ffffff" : "#2f7df6";
-    ctx.lineWidth = selection ? 1.5 : 3;
+    ctx.strokeStyle = "rgba(0,0,0,0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(hole.x - 1.5, hole.y - 1.5, hole.w + 3, hole.h + 3);
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = selection ? 2 : 3;
     ctx.strokeRect(hole.x + 0.5, hole.y + 0.5, hole.w - 1, hole.h - 1);
     const px = selection ? toPx(hole) : pxRects[windows.indexOf(hovered!)] ?? toPx(hole);
     sizeEl.hidden = false;

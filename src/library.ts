@@ -350,7 +350,7 @@ addEventListener("keydown", (e) => {
 let settings: Settings;
 const bindings: [string, keyof Settings][] = [
   ["set-show", "showLibraryOnStart"],
-  ["set-tray", "minimizeToTray"],
+  ["set-tray", "hideOnMinimize"],
   ["set-editor", "openEditorAfterCapture"],
   ["set-copy", "copyAfterCapture"],
 ];
@@ -438,9 +438,11 @@ async function start() {
   $("kbd-search").textContent = prettyShortcut("CommandOrControl+F");
   $("set-kbd-region").textContent = regionKey;
   $("set-kbd-full").textContent = fullKey;
+  const libKey = prettyShortcut(s.library);
+  $("set-kbd-lib").textContent = libKey;
   $("capture-full").dataset.tip = `Capture the whole screen (${fullKey})`;
   $("capture-region").dataset.tip = "Drag to select an area, or click a window";
-  $("hotkey-hint").textContent = `${regionKey} area or window · ${fullKey} full screen`;
+  $("hotkey-hint").textContent = `${regionKey} area or window · ${fullKey} full screen · ${libKey} library`;
   settings = await api.getSettings();
   updateTimerLabel();
   await render();

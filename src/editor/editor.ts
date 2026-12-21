@@ -164,6 +164,7 @@ const toolsEl = $("tools");
 for (const t of TOOLS) {
   const b = document.createElement("button");
   b.innerHTML = icon(t.tool, 20);
+  b.dataset.tool = t.tool;
   b.dataset.tip = `${t.label}  ${t.key}`;
   b.dataset.tipSide = "right";
   b.setAttribute("aria-label", t.label);

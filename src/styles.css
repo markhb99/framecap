@@ -165,3 +165,43 @@ select {
 ::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---- Icon colours: each action gets its own tint ---- */
+[data-tool="select"], [data-tool="crop"] { --tint: #64748b; }
+[data-tool="arrow"] { --tint: #ef4444; }
+[data-tool="line"] { --tint: #f97316; }
+[data-tool="pen"] { --tint: #ec4899; }
+[data-tool="rect"] { --tint: #3b82f6; }
+[data-tool="ellipse"] { --tint: #8b5cf6; }
+[data-tool="highlight"] { --tint: #eab308; }
+[data-tool="blur"] { --tint: #14b8a6; }
+[data-tool="text"] { --tint: #0ea5e9; }
+[data-tool="callout"] { --tint: #6366f1; }
+[data-tool="step"] { --tint: #f43f5e; }
+[data-tool="spotlight"] { --tint: #f59e0b; }
+[data-tool="magnify"] { --tint: #10b981; }
+
+[data-icon="all"], [data-icon="window"] { --tint: #3b82f6; }
+[data-icon="today"] { --tint: #10b981; }
+[data-icon="week"] { --tint: #8b5cf6; }
+[data-icon="edited"], [data-icon="timer"] { --tint: #f97316; }
+[data-icon="folder"] { --tint: #f59e0b; }
+[data-icon="settings"], [data-icon="keyboard"] { --tint: #64748b; }
+[data-icon="screen"] { --tint: #14b8a6; }
+[data-icon="save"] { --tint: #10b981; }
+[data-icon="shield"] { --tint: #10b981; }
+[data-icon="sparkle"] { --tint: #8b5cf6; }
+[data-icon="text_search"] { --tint: #0ea5e9; }
+[data-icon] { color: var(--tint, inherit); }
+.primary [data-icon], .new-capture [data-icon], .capture-main [data-icon] { color: inherit; }
+
+/* Coloured rounded tile behind sidebar and mode icons */
+.nav-item [data-icon], .capture-modes .mode [data-icon] {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tint, var(--accent)) 14%, transparent);
+}
+.nav-item [data-icon] .ic, .capture-modes .mode [data-icon] .ic { width: 16px; height: 16px; }

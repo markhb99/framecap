@@ -19,8 +19,9 @@ html, body {
   position: fixed;
   padding: 3px 7px;
   border-radius: 5px;
-  background: rgba(20, 20, 24, 0.85);
-  color: #fff;
+  background: #ffb000;
+  color: #1a1300;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
