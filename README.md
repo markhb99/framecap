@@ -51,7 +51,8 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
   sound needs macOS 13 or later on a Mac; Framecap asks for the microphone
   and screen-and-audio permissions the first time.
 - **Video editor**: recordings open with a filmstrip timeline. Drag the yellow
-  handles to trim the ends, drag across the timeline to highlight a part, then
+  handles to trim the ends (or play to a spot and click *Start here* / *End
+  here*, keys `I` and `O`), drag across the timeline to highlight a part, then
   *Cut out selection* or *Keep only selection*. Undo/redo, play, and *Save
   trims* to replace the library copy, or *Save MP4…* to save a trimmed copy.
 - **Animated GIFs**: *GIF…* in the video editor saves the kept parts as a GIF

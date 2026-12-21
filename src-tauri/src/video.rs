@@ -427,7 +427,7 @@ pub async fn save_video_edits(app: AppHandle, id: String, segments: Vec<Segment>
         ffmpeg::run(&args, total, |f| {
             let _ = app2.emit("video-progress", (&id2, f));
         })?;
-        std::fs::rename(&tmp2, &src2).map_err(e)?;
+        replace_file(&tmp2, &src2)?;
         let still = src2.with_extension("poster.jpg");
         ffmpeg::still(&src2, (total / 2.0).min(1.0), &still)?;
         let img = image::open(&still).map_err(e)?.to_rgba8();
@@ -445,6 +445,24 @@ pub async fn save_video_edits(app: AppHandle, id: String, segments: Vec<Segment>
     }
     let _ = app.emit("library-changed", &id);
     Ok(())
+}
+
+/// Puts `new` in place of `old`. On Windows the video player can keep the
+/// old file open for a moment after it lets go, so keep trying for a while.
+fn replace_file(new: &Path, old: &Path) -> CmdResult<()> {
+    let mut last = None;
+    for _ in 0..40 {
+        match std::fs::rename(new, old) {
+            Ok(()) => return Ok(()),
+            Err(err) => last = Some(err),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    let _ = std::fs::remove_file(new);
+    Err(format!(
+        "the video file is still in use, so it couldn't be replaced ({}). Close any other window showing this video and try again.",
+        last.map(|e| e.to_string()).unwrap_or_default()
+    ))
 }
 
 /// Moves a finished recording into the library folder.

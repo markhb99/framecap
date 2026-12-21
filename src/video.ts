@@ -96,24 +96,36 @@ type Drag = { kind: "start" | "end" } | { kind: "select"; from: number; moved: b
 let drag: Drag | null = null;
 let dragBase: Edits | null = null;
 
-$("h-start").addEventListener("pointerdown", (e) => {
-  e.stopPropagation();
-  drag = { kind: "start" };
-  dragBase = edits;
-  timeline.setPointerCapture(e.pointerId);
-});
-$("h-end").addEventListener("pointerdown", (e) => {
-  e.stopPropagation();
-  drag = { kind: "end" };
-  dragBase = edits;
-  timeline.setPointerCapture(e.pointerId);
-});
+// The handles are small, so a press near one (or near either end of the
+// timeline) grabs it. One listener on the timeline does it all, which works
+// the same in every webview.
+const GRAB_PX = 14;
+function handleNear(clientX: number): "start" | "end" | null {
+  const r = timeline.getBoundingClientRect();
+  const x = clientX - r.left;
+  const sx = (edits.start / Math.max(0.001, info.durationS)) * r.width;
+  const ex = (edits.end / Math.max(0.001, info.durationS)) * r.width;
+  const ds = Math.min(Math.abs(x - sx), x <= GRAB_PX && edits.start < 0.01 ? 0 : Infinity);
+  const de = Math.min(Math.abs(x - ex), x >= r.width - GRAB_PX && edits.end > info.durationS - 0.01 ? 0 : Infinity);
+  if (ds > GRAB_PX && de > GRAB_PX) return null;
+  return ds <= de ? "start" : "end";
+}
 timeline.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || !info) return;
+  if (e.button !== 0 || !info || busy) return;
+  e.preventDefault();
   timeline.setPointerCapture(e.pointerId);
   dragBase = edits;
-  if (!drag) drag = { kind: "select", from: timeAt(e.clientX), moved: false };
-  if (drag.kind === "select") video.currentTime = drag.from;
+  const near = handleNear(e.clientX);
+  if (near) {
+    drag = { kind: near };
+    timeline.classList.add("trimming");
+    return;
+  }
+  drag = { kind: "select", from: timeAt(e.clientX), moved: false };
+  video.currentTime = drag.from;
+});
+timeline.addEventListener("pointermove", (e) => {
+  if (!drag) timeline.style.cursor = info && handleNear(e.clientX) ? "ew-resize" : "";
 });
 timeline.addEventListener("pointermove", (e) => {
   if (!drag || !info) return;
@@ -131,9 +143,10 @@ timeline.addEventListener("pointermove", (e) => {
   }
   render();
 });
-timeline.addEventListener("pointerup", () => {
+function endDrag() {
   if (!drag) return;
-  if ((drag.kind === "start" || drag.kind === "end") && dragBase) {
+  timeline.classList.remove("trimming");
+  if ((drag.kind === "start" || drag.kind === "end") && dragBase && dragBase !== edits) {
     undoStack.push(dragBase);
     redoStack = [];
   }
@@ -141,7 +154,26 @@ timeline.addEventListener("pointerup", () => {
   drag = null;
   dragBase = null;
   render();
-});
+}
+timeline.addEventListener("pointerup", endDrag);
+timeline.addEventListener("pointercancel", endDrag);
+timeline.addEventListener("lostpointercapture", endDrag);
+
+// Trim to the playhead: play or step to the spot, then press I or O (or the
+// buttons), for anyone who'd rather not drag.
+function trimHere(which: "start" | "end") {
+  if (!info || busy) return;
+  const t = video.currentTime;
+  if (which === "start") {
+    if (t >= edits.end - 0.2) return toast("The start has to be before the end.", false);
+    change({ ...edits, start: t });
+  } else {
+    if (t <= edits.start + 0.2) return toast("The end has to be after the start.", false);
+    change({ ...edits, end: t });
+  }
+}
+$("trim-start").addEventListener("click", () => trimHere("start"));
+$("trim-end").addEventListener("click", () => trimHere("end"));
 
 $("cut").addEventListener("click", cutSelection);
 function cutSelection() {
@@ -183,6 +215,15 @@ function togglePlay() {
     void video.play();
   } else video.pause();
 }
+// If the library didn't know how long the video is, use what the player says.
+video.addEventListener("loadedmetadata", () => {
+  if (!info || !Number.isFinite(video.duration) || video.duration <= 0) return;
+  if (info.durationS > 0.1 && Math.abs(info.durationS - video.duration) < 0.5) return drawPlayhead();
+  const whole = edits.end >= info.durationS - 0.01;
+  info = { ...info, durationS: video.duration };
+  edits = { ...edits, start: Math.min(edits.start, video.duration), end: whole ? video.duration : Math.min(edits.end, video.duration) };
+  render();
+});
 $("play").addEventListener("click", togglePlay);
 video.addEventListener("click", togglePlay);
 video.addEventListener("play", drawPlayhead);
@@ -305,7 +346,7 @@ $("apply").addEventListener("click", async () => {
     undoStack = [];
     redoStack = [];
     await load();
-    toast("Trimmed video saved to your library");
+    toast(`Trimmed. The video in your library is now ${short(info.durationS)} long.`);
   } catch (e) {
     await load();
     toast(`Couldn't save the trims: ${e}`, false);
@@ -344,7 +385,9 @@ addEventListener("keydown", (e) => {
       selection = null;
       render();
     }
-  } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+  } else if (!mod && e.key.toLowerCase() === "i") trimHere("start");
+  else if (!mod && e.key.toLowerCase() === "o") trimHere("end");
+  else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     video.currentTime = Math.max(0, Math.min(info.durationS, video.currentTime + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 5 : 0.5)));
   }
 });

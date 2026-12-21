@@ -41,6 +41,8 @@
         <span class="vtime" id="time">0:00 / 0:00</span>
         <span class="muted small" id="kept"></span>
         <span class="spacer"></span>
+        <button id="trim-start" data-tip="Start the video at the playhead (I)"><span data-icon="trim"></span>Start here</button>
+        <button id="trim-end" data-tip="End the video at the playhead (O)"><span data-icon="trim"></span>End here</button>
         <button id="cut" disabled data-tip="Remove the highlighted part (Delete)"><span data-icon="scissors"></span>Cut out selection</button>
         <button id="keep" disabled data-tip="Keep only the highlighted part"><span data-icon="trim"></span>Keep only selection</button>
         <button id="reset" class="ghost" data-tip="Put back everything you cut">Reset</button>
@@ -55,7 +57,7 @@
         <div class="handle end" id="h-end" data-tip="Drag to trim the end"></div>
         <div class="playhead" id="playhead"></div>
       </div>
-      <p class="muted small hint">Drag the yellow handles to trim the ends. Drag across the timeline to highlight a part, then cut it out.</p>
+      <p class="muted small hint">To trim, drag the yellow handles at either end of the timeline, or play to a spot and click <b>Start here</b> or <b>End here</b>. Drag across the timeline to highlight a part to cut out. Click <b>Save trims</b> to keep the result, or <b>Save MP4…</b> for a trimmed copy.</p>
     </footer>
 
     <div class="pop" id="gif-pop" hidden>

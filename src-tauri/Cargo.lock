@@ -1358,7 +1358,7 @@ dependencies = [
 
 [[package]]
 name = "framecap"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "arboard",
  "block2",
