@@ -62,7 +62,7 @@ function render() {
       el.className = "cutpart";
       el.style.left = pct(a);
       el.style.width = pct(b - a);
-      el.title = "Cut out";
+      el.title = "Cut out. Click to put it back.";
       return el;
     }),
   );
@@ -88,8 +88,107 @@ function render() {
 function drawPlayhead() {
   if (!info) return;
   $("playhead").style.left = pct(video.currentTime);
+  $("ph-knob").style.left = pct(video.currentTime);
   $("time").textContent = `${clock(video.currentTime)} / ${clock(info.durationS)}`;
   $("play").innerHTML = icon(video.paused ? "play" : "pause", 20);
+}
+
+// Seeks at most once a frame, so dragging stays smooth on long videos.
+let pendingSeek: number | null = null;
+function seek(t: number) {
+  if (pendingSeek === null) {
+    requestAnimationFrame(() => {
+      if (pendingSeek !== null) video.currentTime = pendingSeek;
+      pendingSeek = null;
+      drawPlayhead();
+    });
+  }
+  pendingSeek = t;
+}
+
+// ---------------------------------------------------------------- ruler
+
+const STRIP_FRAMES = 40; // as made by video_strip
+let stripUrl = "";
+
+function renderRuler() {
+  if (!info) return;
+  const d = info.durationS;
+  const w = timeline.clientWidth || 1;
+  const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800];
+  const step = steps.find((x) => (x / d) * w >= 64) ?? steps[steps.length - 1];
+  const label = (t: number) => (step < 1 ? clock(t).replace(/^0:0?/, "") + "s" : short(t));
+  const ticks: HTMLElement[] = [];
+  for (let i = 0; i * step <= d + 1e-6; i++) {
+    for (const [t, major] of [[i * step, true], [(i + 0.5) * step, false]] as [number, boolean][]) {
+      if (t > d + 1e-6) continue;
+      const el = document.createElement("div");
+      el.className = `tick${major ? " major" : ""}${i === 0 && major ? " first" : ""}`;
+      el.style.left = pct(t);
+      if (major && (t / d) * w < w - 28) {
+        const sp = document.createElement("span");
+        sp.textContent = label(t);
+        el.append(sp);
+      }
+      ticks.push(el);
+    }
+  }
+  $("ticks").replaceChildren(...ticks);
+}
+new ResizeObserver(() => renderRuler()).observe(timeline);
+
+const ruler = $("ruler");
+let scrubbing = false;
+ruler.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !info) return;
+  e.preventDefault();
+  ruler.setPointerCapture(e.pointerId);
+  scrubbing = true;
+  ruler.classList.add("scrubbing");
+  if (!video.paused) video.pause();
+  seek(timeAt(e.clientX));
+  showPeek(e.clientX);
+});
+ruler.addEventListener("pointermove", (e) => {
+  if (!info) return;
+  if (scrubbing) seek(timeAt(e.clientX));
+  showPeek(e.clientX);
+});
+const stopScrub = () => {
+  scrubbing = false;
+  ruler.classList.remove("scrubbing");
+};
+ruler.addEventListener("pointerup", stopScrub);
+ruler.addEventListener("lostpointercapture", stopScrub);
+ruler.addEventListener("pointerleave", () => !scrubbing && hidePeek());
+
+// ---------------------------------------------------------------- preview
+
+// A frame from the filmstrip and its time, shown above the pointer.
+function showPeek(clientX: number, t = timeAt(clientX)) {
+  if (!info) return;
+  const peek = $("peek");
+  const frame = $("peek-frame");
+  const ratio = info.width > 0 && info.height > 0 ? info.width / info.height : 16 / 9;
+  const fw = Math.round(Math.min(200, Math.max(120, 112 * ratio)));
+  const fh = Math.round(fw / ratio);
+  frame.style.width = `${fw}px`;
+  frame.style.height = `${fh}px`;
+  if (stripUrl) {
+    const i = Math.min(STRIP_FRAMES - 1, Math.max(0, Math.floor((t / Math.max(0.001, info.durationS)) * STRIP_FRAMES)));
+    frame.style.backgroundImage = `url("${stripUrl}")`;
+    frame.style.backgroundSize = `${fw * STRIP_FRAMES}px ${fh}px`;
+    frame.style.backgroundPosition = `${-i * fw}px 0`;
+  }
+  $("peek-time").textContent = clock(t);
+  peek.hidden = false;
+  const wrap = $("tl-wrap").getBoundingClientRect();
+  const pw = fw + 10;
+  const x = Math.min(wrap.width - pw, Math.max(0, clientX - wrap.left - pw / 2));
+  peek.style.left = `${x}px`;
+}
+function hidePeek() {
+  $("peek").hidden = true;
 }
 
 type Drag = { kind: "start" | "end" } | { kind: "select"; from: number; moved: boolean };
@@ -117,6 +216,7 @@ timeline.addEventListener("pointerdown", (e) => {
   dragBase = edits;
   const near = handleNear(e.clientX);
   if (near) {
+    if (!video.paused) video.pause();
     drag = { kind: near };
     timeline.classList.add("trimming");
     return;
@@ -125,21 +225,32 @@ timeline.addEventListener("pointerdown", (e) => {
   video.currentTime = drag.from;
 });
 timeline.addEventListener("pointermove", (e) => {
-  if (!drag) timeline.style.cursor = info && handleNear(e.clientX) ? "ew-resize" : "";
+  if (!info) return;
+  if (!drag) {
+    const near = handleNear(e.clientX);
+    timeline.style.cursor = near ? "ew-resize" : "";
+    timeline.classList.toggle("near-start", near === "start");
+    timeline.classList.toggle("near-end", near === "end");
+  }
+  showPeek(e.clientX, drag?.kind === "start" ? edits.start : drag?.kind === "end" ? edits.end : undefined);
+});
+timeline.addEventListener("pointerleave", () => {
+  timeline.classList.remove("near-start", "near-end");
+  if (!drag) hidePeek();
 });
 timeline.addEventListener("pointermove", (e) => {
   if (!drag || !info) return;
   const t = timeAt(e.clientX);
   if (drag.kind === "start") {
     edits = { ...edits, start: Math.min(t, edits.end - 0.2) };
-    video.currentTime = edits.start;
+    seek(edits.start);
   } else if (drag.kind === "end") {
     edits = { ...edits, end: Math.max(t, edits.start + 0.2) };
-    video.currentTime = edits.end;
+    seek(edits.end);
   } else if (drag.kind === "select") {
     if (Math.abs(t - drag.from) * (timeline.clientWidth / info.durationS) > 3) drag.moved = true;
     if (drag.moved) selection = [Math.min(drag.from, t), Math.max(drag.from, t)];
-    video.currentTime = t;
+    seek(t);
   }
   render();
 });
@@ -150,7 +261,18 @@ function endDrag() {
     undoStack.push(dragBase);
     redoStack = [];
   }
-  if (drag.kind === "select" && !drag.moved) selection = null;
+  if (drag.kind === "select" && !drag.moved) {
+    selection = null;
+    const at = drag.from;
+    const hit = edits.cuts.findIndex(([a, b]) => at >= a && at <= b);
+    if (hit >= 0) {
+      drag = null;
+      dragBase = null;
+      change({ ...edits, cuts: edits.cuts.filter((_, i) => i !== hit) });
+      toast("Put that part back");
+      return;
+    }
+  }
   drag = null;
   dragBase = null;
   render();
@@ -223,8 +345,17 @@ video.addEventListener("loadedmetadata", () => {
   info = { ...info, durationS: video.duration };
   edits = { ...edits, start: Math.min(edits.start, video.duration), end: whole ? video.duration : Math.min(edits.end, video.duration) };
   render();
+  renderRuler();
 });
 $("play").addEventListener("click", togglePlay);
+const speed = $("speed") as HTMLSelectElement;
+speed.addEventListener("change", () => (video.playbackRate = Number(speed.value) || 1));
+function toggleMute() {
+  video.muted = !video.muted;
+  $("mute").innerHTML = icon(video.muted ? "close" : "speaker", 18);
+  $("mute").setAttribute("aria-pressed", String(video.muted));
+}
+$("mute").addEventListener("click", toggleMute);
 video.addEventListener("click", togglePlay);
 video.addEventListener("play", drawPlayhead);
 video.addEventListener("error", () => {
@@ -385,7 +516,13 @@ addEventListener("keydown", (e) => {
       selection = null;
       render();
     }
-  } else if (!mod && e.key.toLowerCase() === "i") trimHere("start");
+  } else if (!mod && e.key.toLowerCase() === "m") toggleMute();
+  else if (e.key === "," || e.key === ".") {
+    video.pause();
+    seek(Math.max(0, Math.min(info.durationS, video.currentTime + (e.key === "," ? -1 : 1) / 30)));
+  } else if (e.key === "Home") seek(edits.start);
+  else if (e.key === "End") seek(edits.end);
+  else if (!mod && e.key.toLowerCase() === "i") trimHere("start");
   else if (!mod && e.key.toLowerCase() === "o") trimHere("end");
   else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     video.currentTime = Math.max(0, Math.min(info.durationS, video.currentTime + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 5 : 0.5)));
@@ -402,10 +539,13 @@ async function load() {
   document.title = `${info.title} · Framecap`;
   video.poster = fileUrl(info.poster, Date.now());
   video.src = fileUrl(info.path, Date.now());
+  video.playbackRate = Number(speed.value) || 1;
   render();
+  renderRuler();
   try {
     const strip = await api.videoStrip(id);
-    $("strip").style.backgroundImage = `url("${fileUrl(strip)}")`;
+    stripUrl = fileUrl(strip);
+    $("strip").style.backgroundImage = `url("${stripUrl}")`;
   } catch (e) {
     console.warn("no filmstrip", e);
   }

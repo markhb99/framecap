@@ -39,6 +39,10 @@
       <div class="transport">
         <button id="play" class="ghost icon-only" aria-label="Play" data-tip="Play or pause (Space)"><span data-icon="play"></span></button>
         <span class="vtime" id="time">0:00 / 0:00</span>
+        <button id="mute" class="ghost icon-only" aria-label="Sound on or off" data-tip="Sound on or off (M)"><span data-icon="speaker"></span></button>
+        <select id="speed" class="speed" data-tip="Playback speed (this doesn't change the saved video)">
+          <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+        </select>
         <span class="muted small" id="kept"></span>
         <span class="spacer"></span>
         <button id="trim-start" data-tip="Start the video at the playhead (I)"><span data-icon="trim"></span>Start here</button>
@@ -47,17 +51,24 @@
         <button id="keep" disabled data-tip="Keep only the highlighted part"><span data-icon="trim"></span>Keep only selection</button>
         <button id="reset" class="ghost" data-tip="Put back everything you cut">Reset</button>
       </div>
-      <div class="timeline" id="timeline" tabindex="0" aria-label="Timeline">
-        <div class="film" id="strip"></div>
-        <div class="shade left" id="shade-l"></div>
-        <div class="shade right" id="shade-r"></div>
-        <div id="cuts"></div>
-        <div class="sel" id="sel" hidden></div>
-        <div class="handle start" id="h-start" data-tip="Drag to trim the start"></div>
-        <div class="handle end" id="h-end" data-tip="Drag to trim the end"></div>
+      <div class="tl-wrap" id="tl-wrap">
+        <div class="ruler" id="ruler">
+          <div id="ticks"></div>
+          <div class="ph-knob" id="ph-knob"></div>
+        </div>
+        <div class="timeline" id="timeline" tabindex="0" aria-label="Timeline">
+          <div class="film" id="strip"></div>
+          <div class="shade left" id="shade-l"></div>
+          <div class="shade right" id="shade-r"></div>
+          <div id="cuts"></div>
+          <div class="sel" id="sel" hidden></div>
+          <div class="handle start" id="h-start"></div>
+          <div class="handle end" id="h-end"></div>
+        </div>
         <div class="playhead" id="playhead"></div>
+        <div class="peek" id="peek" hidden><div class="peek-frame" id="peek-frame"></div><span id="peek-time">0:00</span></div>
       </div>
-      <p class="muted small hint">To trim, drag the yellow handles at either end of the timeline, or play to a spot and click <b>Start here</b> or <b>End here</b>. Drag across the timeline to highlight a part to cut out. Click <b>Save trims</b> to keep the result, or <b>Save MP4…</b> for a trimmed copy.</p>
+      <p class="muted small hint">Drag the yellow handles (or use <b>Start here</b> and <b>End here</b>) to trim. Drag across the film to cut out a part; click a red part to put it back. Then click <b>Save trims</b>.</p>
     </footer>
 
     <div class="pop" id="gif-pop" hidden>

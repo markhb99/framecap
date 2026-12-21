@@ -422,6 +422,9 @@ fn open_editor(app: &AppHandle, id: &str) -> CmdResult<()> {
     }
     let label = format!("editor-{id}");
     if let Some(w) = app.get_webview_window(&label) {
+        // It may be minimised or behind other windows: bring it back.
+        let _ = w.show();
+        let _ = w.unminimize();
         let _ = w.set_focus();
         return Ok(());
     }

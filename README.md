@@ -53,7 +53,9 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
 - **Video editor**: recordings open with a filmstrip timeline. Drag the yellow
   handles to trim the ends (or play to a spot and click *Start here* / *End
   here*, keys `I` and `O`), drag across the timeline to highlight a part, then
-  *Cut out selection* or *Keep only selection*. Undo/redo, play, and *Save
+  *Cut out selection* or *Keep only selection* (click a red part to put it back).
+  Hover the film for a preview frame, drag the time ruler to scrub, change
+  playback speed, and step frame by frame with `,` and `.`. Undo/redo, play, and *Save
   trims* to replace the library copy, or *Save MP4…* to save a trimmed copy.
 - **Animated GIFs**: *GIF…* in the video editor saves the kept parts as a GIF
   at the width and smoothness you choose, with colours tuned to the clip.

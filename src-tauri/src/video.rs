@@ -295,6 +295,9 @@ pub async fn present_record(app: AppHandle, window: tauri::Window, stage: Rect, 
 pub fn open_video_editor(app: &AppHandle, id: &str) -> CmdResult<()> {
     let label = format!("video-{id}");
     if let Some(w) = app.get_webview_window(&label) {
+        // It may be minimised or behind other windows: bring it back.
+        let _ = w.show();
+        let _ = w.unminimize();
         let _ = w.set_focus();
         return Ok(());
     }
@@ -356,10 +359,12 @@ pub async fn video_strip(app: AppHandle, id: String) -> CmdResult<String> {
     let st = app.state::<AppState>();
     std::fs::create_dir_all(&st.cache_dir).map_err(e)?;
     let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-    let out = st.cache_dir.join(format!("strip-{id}-{stamp}.jpg"));
+    let out = st.cache_dir.join(format!("strip2-{id}-{stamp}.jpg"));
     if !out.exists() {
         let p = ffmpeg::probe(&path)?;
-        ffmpeg::filmstrip(&path, p, 24, 72, &out)?;
+        // 40 frames, sharp enough for the hover preview. The editor relies on
+        // this count (STRIP_FRAMES in video.ts).
+        ffmpeg::filmstrip(&path, p, 40, 120, &out)?;
     }
     Ok(out.to_string_lossy().into())
 }

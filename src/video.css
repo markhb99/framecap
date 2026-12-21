@@ -10,9 +10,9 @@ body.vid { overflow: hidden; }
 .transport .spacer { flex: 1; }
 .transport button { display: inline-flex; align-items: center; gap: 6px; }
 .vtime { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 120px; }
-.timeline { position: relative; height: 64px; border-radius: 8px; background: var(--surface-2); cursor: text; outline: none; user-select: none; -webkit-user-select: none; touch-action: none; }
+.timeline { position: relative; height: 72px; border-radius: 8px; background: var(--surface-2); cursor: text; outline: none; user-select: none; -webkit-user-select: none; touch-action: none; }
 .timeline:focus-visible { box-shadow: 0 0 0 2px var(--accent-soft); }
-.timeline .film { position: absolute; inset: 0; border-radius: 8px; background-size: 100% 100%; background-repeat: no-repeat; opacity: .92; }
+.timeline .film { position: absolute; inset: 0; border-radius: 8px; background-size: 100% 100%; background-repeat: no-repeat; opacity: .95; }
 .timeline .shade { position: absolute; top: 0; bottom: 0; background: rgba(15, 17, 22, .72); }
 .timeline .shade.left { left: 0; border-radius: 8px 0 0 8px; }
 .timeline .shade.right { border-radius: 0 8px 8px 0; }
@@ -20,7 +20,7 @@ body.vid { overflow: hidden; }
 .timeline .sel { position: absolute; top: 0; bottom: 0; background: rgba(47,125,246,.32); border: 2px solid var(--accent); border-radius: 4px; box-sizing: border-box; pointer-events: none; }
 .timeline .handle { pointer-events: none; position: absolute; top: -6px; bottom: -6px; width: 14px; margin-left: -7px; border-radius: 4px; background: #ffb000; cursor: ew-resize; box-shadow: 0 1px 4px rgba(0,0,0,.35); z-index: 2; }
 .timeline .handle::after { content: ""; position: absolute; left: 6px; top: 50%; height: 18px; margin-top: -9px; width: 2px; background: rgba(0,0,0,.45); border-radius: 1px; }
-.timeline .playhead { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5); pointer-events: none; z-index: 3; }
+.tl-wrap .playhead { position: absolute; top: 14px; bottom: -6px; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5); pointer-events: none; z-index: 3; }
 .vfoot .hint { margin: 8px 0 0; }
 .pop { position: fixed; top: 58px; right: 16px; z-index: 50; width: 300px; padding: 14px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg); }
 .pop h3 { margin: 0 0 10px; font-size: 14px; }
@@ -29,3 +29,19 @@ body.vid { overflow: hidden; }
 .pop .btn-row { display: flex; justify-content: flex-end; gap: 8px; }
 .timeline.trimming { cursor: ew-resize; }
 .timeline.trimming .handle { box-shadow: 0 0 0 3px rgba(255,176,0,.35), 0 1px 4px rgba(0,0,0,.35); }
+.tl-wrap { position: relative; }
+.ruler { position: relative; height: 22px; margin-bottom: 4px; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none; }
+.ruler .tick { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--border-strong, rgba(120,128,140,.55)); pointer-events: none; }
+.ruler .tick.major { height: 9px; }
+.ruler .tick span { position: absolute; bottom: 10px; left: 0; transform: translateX(-50%); font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ruler .tick.first span { transform: none; }
+.ruler .ph-knob { position: absolute; bottom: -2px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.35); pointer-events: none; z-index: 4; }
+.ruler:hover .ph-knob, .ruler.scrubbing .ph-knob { box-shadow: 0 0 0 4px var(--accent-soft), 0 1px 3px rgba(0,0,0,.35); }
+.timeline .handle { transition: transform .12s, box-shadow .12s; }
+.timeline.near-start #h-start, .timeline.near-end #h-end, .timeline.trimming .handle { transform: scaleX(1.25); }
+.timeline .cutpart { cursor: pointer; }
+.peek { position: absolute; bottom: calc(100% + 10px); z-index: 20; padding: 4px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.peek[hidden] { display: none; }
+.peek-frame { border-radius: 6px; background-color: #0f1014; background-repeat: no-repeat; }
+.peek span { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 4px 2px; }
+.speed { height: 30px; padding: 0 6px; font-variant-numeric: tabular-nums; }
