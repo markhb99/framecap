@@ -150,7 +150,7 @@ fn row_hashes(img: &RgbaImage) -> Vec<u64> {
     (0..img.height())
         .map(|y| {
             let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-            for px in row(img, y).chunks_exact(4) {
+            for px in row(img, y).as_chunks::<4>().0 {
                 for &b in &px[..3] {
                     h ^= b as u64;
                     h = h.wrapping_mul(0x0100_0000_01b3);
@@ -166,7 +166,7 @@ fn flat_rows(img: &RgbaImage) -> Vec<bool> {
     (0..img.height())
         .map(|y| {
             let r = row(img, y);
-            r.chunks_exact(4).all(|p| p[..3] == r[..3])
+            r.as_chunks::<4>().0.iter().all(|p| p[..3] == r[..3])
         })
         .collect()
 }
