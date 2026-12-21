@@ -40,9 +40,12 @@ Every push to `main` builds installers in GitHub Actions. Open the latest
 The builds are not code-signed yet, so:
 
 - **Windows:** SmartScreen may warn. Click *More info*, then *Run anyway*.
-- **Mac:** open the `.dmg`, drag Framecap to Applications, then right-click the
-  app and choose *Open* the first time. macOS will ask for **Screen Recording**
-  permission (System Settings › Privacy & Security); allow it and reopen Framecap.
+- **Mac:** open the `.dmg` and drag Framecap to Applications. The app is
+  not notarised by Apple yet, so the first time macOS may say it "can't be
+  opened" or "is damaged". Either open System Settings › Privacy & Security
+  and click **Open Anyway** next to Framecap, or run this once in Terminal:
+  `xattr -cr /Applications/Framecap.app`. Then allow **Screen Recording**
+  when asked, and reopen Framecap.
 
 ## Develop
 

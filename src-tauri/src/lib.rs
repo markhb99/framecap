@@ -259,7 +259,7 @@ struct OverlayData {
 }
 
 #[tauri::command]
-fn get_overlay(token: String, state: tauri::State<AppState>) -> CmdResult<OverlayData> {
+fn get_overlay(token: String, state: tauri::State<'_, AppState>) -> CmdResult<OverlayData> {
     let frozen = state.frozen.lock().unwrap();
     let f = frozen.get(&token).ok_or("This capture has expired")?;
     Ok(OverlayData {
@@ -329,7 +329,7 @@ fn get_settings(state: tauri::State<AppState>) -> Settings {
 }
 
 #[tauri::command]
-fn set_settings(app: AppHandle, new: Settings, state: tauri::State<AppState>) -> CmdResult<Settings> {
+fn set_settings(app: AppHandle, new: Settings, state: tauri::State<'_, AppState>) -> CmdResult<Settings> {
     let new = settings::sanitize(new);
     settings::save(&state.data_dir, &new).map_err(e)?;
     *state.settings.lock().unwrap() = new.clone();
@@ -350,7 +350,7 @@ fn set_launch_at_login(app: AppHandle, enabled: bool) -> CmdResult<bool> {
 }
 
 #[tauri::command]
-fn open_data_folder(app: AppHandle, state: tauri::State<AppState>) -> CmdResult<()> {
+async fn open_data_folder(app: AppHandle, state: tauri::State<'_, AppState>) -> CmdResult<()> {
     use tauri_plugin_opener::OpenerExt;
     app.opener()
         .open_path(state.data_dir.join("captures").to_string_lossy(), None::<&str>)
@@ -358,7 +358,7 @@ fn open_data_folder(app: AppHandle, state: tauri::State<AppState>) -> CmdResult<
 }
 
 #[tauri::command]
-fn list_captures(query: Option<String>, state: tauri::State<AppState>) -> CmdResult<Vec<CaptureMeta>> {
+async fn list_captures(query: Option<String>, state: tauri::State<'_, AppState>) -> CmdResult<Vec<CaptureMeta>> {
     state.library.lock().unwrap().list(query.as_deref(), 500).map_err(e)
 }
 
@@ -370,7 +370,7 @@ struct CaptureDetail {
 }
 
 #[tauri::command]
-fn get_capture(id: String, state: tauri::State<AppState>) -> CmdResult<CaptureDetail> {
+async fn get_capture(id: String, state: tauri::State<'_, AppState>) -> CmdResult<CaptureDetail> {
     let lib = state.library.lock().unwrap();
     let meta = lib.get(&id).map_err(e)?.ok_or("Capture not found")?;
     let annotations = std::fs::read_to_string(lib.annotations_path(&id)).ok();
@@ -378,7 +378,7 @@ fn get_capture(id: String, state: tauri::State<AppState>) -> CmdResult<CaptureDe
 }
 
 #[tauri::command]
-fn read_original(id: String, state: tauri::State<AppState>) -> CmdResult<Response> {
+async fn read_original(id: String, state: tauri::State<'_, AppState>) -> CmdResult<Response> {
     let path = state.library.lock().unwrap().original_path(&id);
     Ok(Response::new(std::fs::read(path).map_err(e)?))
 }
@@ -416,7 +416,7 @@ fn header(request: &Request, name: &str) -> CmdResult<String> {
 
 /// Saves the editor's annotations and the flattened PNG.
 #[tauri::command]
-fn save_edit(app: AppHandle, request: Request, state: tauri::State<AppState>) -> CmdResult<()> {
+async fn save_edit(app: AppHandle, request: Request<'_>, state: tauri::State<'_, AppState>) -> CmdResult<()> {
     let id = header(&request, "x-capture-id")?;
     let (annotations, png) = split_edit_body(&raw_body(&request)?)?;
     let lib = state.library.lock().unwrap();
@@ -443,18 +443,18 @@ fn save_edit(app: AppHandle, request: Request, state: tauri::State<AppState>) ->
 }
 
 #[tauri::command]
-fn copy_image(request: Request) -> CmdResult<()> {
+async fn copy_image(request: Request<'_>) -> CmdResult<()> {
     let png = raw_body(&request)?;
     copy_rgba(image::load_from_memory(&png).map_err(e)?.to_rgba8())
 }
 
 #[tauri::command]
-fn copy_text(text: String) -> CmdResult<()> {
+async fn copy_text(text: String) -> CmdResult<()> {
     arboard::Clipboard::new().map_err(e)?.set_text(text).map_err(e)
 }
 
 #[tauri::command]
-fn copy_capture(id: String, state: tauri::State<AppState>) -> CmdResult<()> {
+async fn copy_capture(id: String, state: tauri::State<'_, AppState>) -> CmdResult<()> {
     let path = {
         let lib = state.library.lock().unwrap();
         let meta = lib.get(&id).map_err(e)?.ok_or("Capture not found")?;
@@ -466,7 +466,7 @@ fn copy_capture(id: String, state: tauri::State<AppState>) -> CmdResult<()> {
 /// Writes the image to a path the person chose in the save dialog. The format
 /// follows the file extension (PNG or JPEG).
 #[tauri::command]
-fn export_image(request: Request) -> CmdResult<()> {
+async fn export_image(request: Request<'_>) -> CmdResult<()> {
     let path = PathBuf::from(header(&request, "x-path")?);
     let png = raw_body(&request)?;
     let ext = path
@@ -487,7 +487,7 @@ fn export_image(request: Request) -> CmdResult<()> {
 }
 
 #[tauri::command]
-fn delete_capture(app: AppHandle, id: String, state: tauri::State<AppState>) -> CmdResult<()> {
+async fn delete_capture(app: AppHandle, id: String, state: tauri::State<'_, AppState>) -> CmdResult<()> {
     state.library.lock().unwrap().delete(&id).map_err(e)?;
     if let Some(w) = app.get_webview_window(&format!("editor-{id}")) {
         let _ = w.destroy();
@@ -497,19 +497,19 @@ fn delete_capture(app: AppHandle, id: String, state: tauri::State<AppState>) -> 
 }
 
 #[tauri::command]
-fn pending_ocr(state: tauri::State<AppState>) -> CmdResult<Vec<OcrJob>> {
+async fn pending_ocr(state: tauri::State<'_, AppState>) -> CmdResult<Vec<OcrJob>> {
     state.library.lock().unwrap().pending_ocr(20).map_err(e)
 }
 
 #[tauri::command]
-fn set_ocr_text(app: AppHandle, id: String, text: String, state: tauri::State<AppState>) -> CmdResult<()> {
+async fn set_ocr_text(app: AppHandle, id: String, text: String, state: tauri::State<'_, AppState>) -> CmdResult<()> {
     state.library.lock().unwrap().set_ocr_text(&id, &text).map_err(e)?;
     let _ = app.emit("library-changed", &id);
     Ok(())
 }
 
 #[tauri::command]
-fn open_capture(app: AppHandle, id: String) -> CmdResult<()> {
+async fn open_capture(app: AppHandle, id: String) -> CmdResult<()> {
     open_editor(&app, &id)
 }
 

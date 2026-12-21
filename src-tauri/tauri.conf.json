@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Framecap",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "identifier": "com.markhb.framecap",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -55,7 +55,8 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "minimumSystemVersion": "12.3"
+      "minimumSystemVersion": "12.3",
+      "signingIdentity": "-"
     }
   }
 }
