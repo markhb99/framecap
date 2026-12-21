@@ -67,7 +67,7 @@ const TOOLS: { tool: Tool; label: string; key: string; help: string; sepAfter?: 
   { tool: "step", label: "Step number", key: "N", help: "Click to drop numbered steps. They renumber themselves when you delete one.", sepAfter: true },
   { tool: "spotlight", label: "Spotlight", key: "S", help: "Drag around what matters. Everything else is dimmed." },
   { tool: "magnify", label: "Magnifier", key: "M", help: "Drag over a small detail to show it enlarged in a lens.", sepAfter: true },
-  { tool: "move", label: "Smart Move", key: "G", help: "Click a button, icon or word to lift it out of the screenshot, or drag a box around anything. Then drag it somewhere else; the gap behind it fills in.", sepAfter: true },
+  { tool: "move", label: "Smart Move", key: "G", help: "Click a button, icon or word to lift it out of the screenshot, or drag a box around anything. Drag it somewhere else and the gap fills in. Drag a corner to resize; hold Shift to keep its shape.", sepAfter: true },
   { tool: "crop", label: "Crop", key: "C", help: "Drag to choose what to keep." },
 ];
 const COLORS = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#14b8a6", "#2563eb", "#8b5cf6", "#ec4899", "#111111", "#ffffff"];
@@ -449,6 +449,13 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
   if (tool === "move") {
+    // A corner of the selected piece resizes it.
+    const cur = selected();
+    const h = cur?.kind === "move" ? handleAt(cur, p.x, p.y) : null;
+    if (h) {
+      drag = { kind: "resize", handle: h };
+      return;
+    }
     // Grab a piece that's already lifted, or start choosing a new one.
     const hit = shapeAt(doc.shapes.filter((s) => s.kind === "move"), p.x, p.y, 4 * k);
     if (hit) {
@@ -483,6 +490,10 @@ canvas.addEventListener("pointermove", (e) => {
     if (tool === "select") {
       const s = selected();
       canvas.style.cursor = s && handleAt(s, p.x, p.y) ? "nwse-resize" : shapeAt(doc.shapes, p.x, p.y, 6 * k) ? "move" : "default";
+    } else if (tool === "move") {
+      const s = selected();
+      const onPiece = shapeAt(doc.shapes.filter((x) => x.kind === "move"), p.x, p.y, 4 * k);
+      canvas.style.cursor = s?.kind === "move" && handleAt(s, p.x, p.y) ? "nwse-resize" : onPiece ? "move" : "crosshair";
     }
     return;
   }
@@ -513,7 +524,19 @@ canvas.addEventListener("pointermove", (e) => {
       const s = selected();
       if (!s) return;
       const h = drag.handle;
-      doc = { ...doc, shapes: doc.shapes.map((x) => (x.id === s.id ? { ...x, [h.xKey]: p.x, [h.yKey]: p.y } : x)) };
+      let { x, y } = p;
+      if (e.shiftKey && (s.kind === "move" || s.kind === "rect" || s.kind === "ellipse" || s.kind === "blur")) {
+        // Shift keeps the shape: follow the drag along the box's diagonal.
+        const ox = h.xKey === "x1" ? s.x2 : s.x1;
+        const oy = h.yKey === "y1" ? s.y2 : s.y1;
+        const src = s.src ?? normRect(s.x1, s.y1, s.x2, s.y2);
+        const ratio = src.w / Math.max(1, src.h);
+        const dx = x - ox, dy = y - oy;
+        const len = Math.max(Math.abs(dx), Math.abs(dy) * ratio);
+        x = ox + Math.sign(dx || 1) * len;
+        y = oy + Math.sign(dy || 1) * (len / ratio);
+      }
+      doc = { ...doc, shapes: doc.shapes.map((sh) => (sh.id === s.id ? { ...sh, [h.xKey]: x, [h.yKey]: y } : sh)) };
       break;
     }
     case "crop": {
