@@ -11,6 +11,7 @@
   <body class="editor">
     <header class="etop">
       <div class="cluster">
+        <button id="open-library" class="ghost" data-tip="See all your captures"><span data-icon="all"></span>Library</button>
         <button id="new-capture" class="new-capture" data-tip="Capture again (Ctrl+N)"><span data-icon="area"></span>New capture</button>
       </div>
       <div class="divider"></div>
@@ -147,6 +148,11 @@
         </section>
       </aside>
     </div>
+    <footer class="strip" aria-label="Recent captures">
+      <button class="strip-lib" id="strip-library" data-tip="Open the library"><span data-icon="all"></span><span>All</span></button>
+      <div class="strip-items" id="strip-items"></div>
+      <button class="strip-toggle ghost icon-only" id="strip-toggle" aria-label="Hide recent captures" data-tip="Hide recent captures"><span data-icon="chevron"></span></button>
+    </footer>
     <div class="modal-backdrop" id="sheet" hidden>
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
         <header><h2 id="sheet-title">Keyboard shortcuts</h2><button class="ghost icon-only" id="sheet-close" aria-label="Close"><span data-icon="close"></span></button></header>

@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { api, canvasToPng, hydrateIcons, toast } from "../ipc.ts";
+import { api, canvasToPng, fileUrl, hydrateIcons, toast } from "../ipc.ts";
+import { listen } from "@tauri-apps/api/event";
 import { icon } from "../icons.ts";
 import {
   History,
@@ -896,7 +897,7 @@ function framePreview() {
 const SHEET: [string, [string, string][]][] = [
   ["Tools", TOOLS.map((t) => [t.label, t.key] as [string, string])],
   ["Edit", [["Undo", "Ctrl+Z"], ["Redo", "Ctrl+Shift+Z"], ["Duplicate", "Ctrl+D"], ["Delete mark", "Delete"], ["Nudge", "Arrow keys"], ["Nudge further", "Shift+Arrows"], ["Straight lines, squares", "Hold Shift"], ["Finish text", "Ctrl+Enter"]]],
-  ["View and export", [["Zoom in / out", "Ctrl+= / Ctrl+−"], ["Fit to window", "Ctrl+0"], ["Actual size", "Ctrl+1"], ["Copy image", "Ctrl+C"], ["Save as", "Ctrl+S"], ["New capture", "Ctrl+N"], ["This list", "?"]]],
+  ["View and export", [["Zoom in / out", "Ctrl+= / Ctrl+−"], ["Fit to window", "Ctrl+0"], ["Actual size", "Ctrl+1"], ["Copy image", "Ctrl+C"], ["Save as", "Ctrl+S"], ["New capture", "Ctrl+N"], ["Library", "Ctrl+L"], ["This list", "?"]]],
 ];
 function openSheet() {
   const body = $("sheet-body");
@@ -946,6 +947,56 @@ $("delete-capture").addEventListener("click", async () => {
   await api.deleteCapture(id); // also closes this window
 });
 
+// ---------------------------------------------------------------- library + recent strip
+
+async function leaveTo(fn: () => Promise<void>) {
+  finishTextEdit();
+  if (saveTimer !== undefined) await saveNow();
+  await saving;
+  await fn();
+}
+$("open-library").addEventListener("click", () => void api.openLibrary());
+$("strip-library").addEventListener("click", () => void api.openLibrary());
+
+let stripBust = Date.now();
+async function renderStrip() {
+  const items = (await api.listCaptures()).slice(0, 40);
+  const box = $("strip-items");
+  box.replaceChildren(
+    ...items.map((c) => {
+      const b = document.createElement("button");
+      b.className = "strip-item";
+      b.dataset.tip = c.sourceTitle || c.sourceApp || "Screen capture";
+      if (c.id === id) b.setAttribute("aria-current", "true");
+      const im = document.createElement("img");
+      im.alt = "";
+      im.loading = "lazy";
+      im.src = fileUrl(c.thumbPath, stripBust);
+      b.append(im);
+      b.addEventListener("click", () => {
+        if (c.id !== id) void leaveTo(() => api.switchCapture(c.id));
+      });
+      return b;
+    }),
+  );
+  box.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView({ inline: "nearest" });
+}
+let stripTimer: number | undefined;
+void listen("library-changed", () => {
+  stripBust = Date.now();
+  clearTimeout(stripTimer);
+  stripTimer = window.setTimeout(() => void renderStrip(), 400);
+});
+function setStripHidden(hidden: boolean) {
+  document.body.classList.toggle("strip-hidden", hidden);
+  localStorage.setItem("stripHidden", hidden ? "1" : "");
+  $("strip-toggle").setAttribute("aria-label", hidden ? "Show recent captures" : "Hide recent captures");
+  $("strip-toggle").dataset.tip = hidden ? "Show recent captures" : "Hide recent captures";
+  layout();
+}
+$("strip-toggle").addEventListener("click", () => setStripHidden(!document.body.classList.contains("strip-hidden")));
+document.body.classList.toggle("strip-hidden", Boolean(localStorage.getItem("stripHidden")));
+
 document.getElementById("clear-crop")!.addEventListener("click", () => {
   doc = { ...doc, crop: null };
   history.push(doc);
@@ -964,6 +1015,9 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     if (e.shiftKey) redo();
     else undo();
+  } else if (mod && key === "l") {
+    e.preventDefault();
+    void api.openLibrary();
   } else if (mod && key === "n") {
     e.preventDefault();
     void newCapture();
@@ -1045,6 +1099,7 @@ async function start() {
     syncToolbar();
     syncFrame();
     layout();
+    void renderStrip();
     canvas.tabIndex = 0;
     canvas.focus();
   } catch (err) {

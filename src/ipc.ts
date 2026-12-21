@@ -62,6 +62,8 @@ export const api = {
   pendingOcr: () => invoke<{ id: string; path: string }[]>("pending_ocr"),
   setOcrText: (id: string, text: string) => invoke<void>("set_ocr_text", { id, text }),
   openCapture: (id: string) => invoke<void>("open_capture", { id }),
+  openLibrary: () => invoke<void>("open_library"),
+  switchCapture: (id: string) => invoke<void>("switch_capture", { id }),
   startCapture: (mode: "region" | "fullscreen", delay?: number) =>
     invoke<void>("start_capture", { mode, delay: delay ?? null }),
   getSettings: () => invoke<Settings>("get_settings"),

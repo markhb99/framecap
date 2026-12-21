@@ -516,6 +516,21 @@ async fn set_ocr_text(app: AppHandle, id: String, text: String, state: tauri::St
 }
 
 #[tauri::command]
+async fn open_library(app: AppHandle) {
+    show_library(&app);
+}
+
+/// Opens another capture in place of the calling editor window.
+#[tauri::command]
+async fn switch_capture(app: AppHandle, window: tauri::Window, id: String) -> CmdResult<()> {
+    open_editor(&app, &id)?;
+    if window.label() != format!("editor-{id}") {
+        let _ = window.destroy();
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn open_capture(app: AppHandle, id: String) -> CmdResult<()> {
     open_editor(&app, &id)
 }
@@ -697,6 +712,8 @@ pub fn run() {
             pending_ocr,
             set_ocr_text,
             open_capture,
+            open_library,
+            switch_capture,
             get_shortcuts,
             get_settings,
             set_settings,
