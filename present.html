@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Talk over screenshots</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/editor/editor.css" />
+    <link rel="stylesheet" href="/src/present.css" />
+    <script type="module" src="/src/present.ts"></script>
+  </head>
+  <body class="editor pres" data-state="ready">
+    <header class="etop">
+      <div class="cluster">
+        <button id="prev" class="ghost" data-tip="Previous (←)"><span class="arrow">←</span>Back</button>
+        <span id="count" class="count">1 of 1</span>
+        <button id="next" class="ghost" data-tip="Next (→ or Space)">Next<span class="arrow">→</span></button>
+      </div>
+      <div class="divider"></div>
+      <div class="cluster" id="pens">
+        <button id="pen" class="ghost" aria-pressed="false" data-tip="Draw on the screenshot (P)"><span data-icon="pen"></span>Draw</button>
+        <div id="swatches" class="cluster"></div>
+        <button id="clear" class="ghost" data-tip="Wipe the drawing on this screenshot">Clear</button>
+      </div>
+      <div class="doc-title"><span id="status" class="status">Press Record, then talk through each screenshot.</span></div>
+      <div class="cluster">
+        <button id="mic" class="ghost icon-only" aria-pressed="true" data-tip="Microphone"><span data-icon="mic"></span></button>
+        <button id="rec" class="rec"><span class="dot"></span>Record</button>
+        <button id="pause" class="ghost icon-only" data-tip="Pause" aria-label="Pause"><span data-icon="pause"></span></button>
+        <button id="stop" class="stop" data-tip="Stop and save"><span class="sq"></span>Stop</button>
+        <button id="cancel" class="ghost" data-tip="Throw this recording away">Cancel</button>
+      </div>
+    </header>
+    <main class="pstage" id="stage">
+      <canvas id="canvas"></canvas>
+    </main>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

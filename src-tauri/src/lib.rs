@@ -1,4 +1,9 @@
 mod capture;
+mod ffmpeg;
+#[cfg(target_os = "macos")]
+mod mac_audio;
+mod recorder;
+mod video;
 mod library;
 mod pointer;
 mod settings;
@@ -30,6 +35,7 @@ pub const LIBRARY_SHORTCUT: &str = "CommandOrControl+Alt+L";
 pub const TEXT_SHORTCUT: &str = "CommandOrControl+Alt+T";
 pub const SCROLL_SHORTCUT: &str = "CommandOrControl+Alt+S";
 pub const REPEAT_SHORTCUT: &str = "CommandOrControl+Alt+R";
+pub const VIDEO_SHORTCUT: &str = "CommandOrControl+Alt+V";
 
 struct AppState {
     library: Mutex<Library>,
@@ -44,6 +50,8 @@ struct AppState {
     hotkeys: Mutex<Vec<(Shortcut, Hotkey)>>,
     /// What the person asked a running scrolling capture to do.
     scroll_ctl: std::sync::atomic::AtomicU8,
+    /// A video recording being set up or running.
+    video: Mutex<video::State>,
 }
 
 fn settings(app: &AppHandle) -> Settings {
@@ -86,6 +94,8 @@ enum Mode {
     Fixed,
     /// The same area as the last area capture, straight away.
     Repeat,
+    /// Select an area, then record it as a video.
+    Video,
 }
 
 /// What to do with a capture once it is in the library.
@@ -132,6 +142,7 @@ impl Mode {
             "scroll" => Mode::Scroll,
             "fixed" => Mode::Fixed,
             "repeat" => Mode::Repeat,
+            "video" => Mode::Video,
             _ => Mode::Region,
         }
     }
@@ -144,6 +155,7 @@ impl Mode {
             Mode::Scroll => "scroll",
             Mode::Fixed => "fixed",
             Mode::Repeat => "repeat",
+            Mode::Video => "video",
         }
     }
 }
@@ -158,7 +170,11 @@ fn begin_capture(app: &AppHandle, mode: Mode, delay: Option<u32>) {
 fn begin_with(app: &AppHandle, opts: Opts) {
     use std::sync::atomic::Ordering;
     let state = app.state::<AppState>();
-    let busy = app.get_webview_window("overlay").is_some() || app.get_webview_window(scroll::BAR_LABEL).is_some();
+    // The video hotkey stops a recording that is running.
+    if opts.mode == Mode::Video && video::hotkey(app) {
+        return;
+    }
+    let busy = app.get_webview_window("overlay").is_some() || app.get_webview_window(scroll::BAR_LABEL).is_some() || video::busy(app);
     if busy || state.capturing.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -236,7 +252,7 @@ fn run_capture(app: &AppHandle, opts: Opts) -> CmdResult<()> {
         monitor.scale_factor(),
     )?;
     let with_cursor = opts.cursor.unwrap_or_else(|| settings(app).capture_cursor);
-    if with_cursor && mode != Mode::Text && mode != Mode::Scroll {
+    if with_cursor && mode != Mode::Text && mode != Mode::Scroll && mode != Mode::Video {
         let k = frozen.image.width() as f64 / size.width.max(1) as f64;
         let at = ((cursor.x - pos.x as f64) * k, (cursor.y - pos.y as f64) * k);
         pointer::draw(&mut frozen.image, at.0, at.1, monitor.scale_factor() * k);
@@ -308,6 +324,12 @@ fn raise_above_menu_bar(app: &AppHandle, win: &tauri::WebviewWindow) {
 fn raise_above_menu_bar(_app: &AppHandle, _win: &tauri::WebviewWindow) {}
 
 fn store_capture(app: &AppHandle, img: &RgbaImage, source_app: &str, title: &str) -> CmdResult<String> {
+    store_media(app, img, source_app, title, None)
+}
+
+/// Adds a capture to the library. A video brings its MP4 and length; `img`
+/// is then a still from it.
+fn store_media(app: &AppHandle, img: &RgbaImage, source_app: &str, title: &str, video: Option<(&std::path::Path, i64)>) -> CmdResult<String> {
     let state = app.state::<AppState>();
     let id = uuid::Uuid::new_v4().simple().to_string();
     let png = encode_png(img)?;
@@ -315,6 +337,9 @@ fn store_capture(app: &AppHandle, img: &RgbaImage, source_app: &str, title: &str
     {
         let lib = state.library.lock().unwrap();
         std::fs::write(lib.original_path(&id), png).map_err(e)?;
+        if let Some((path, _)) = video {
+            video::move_file(path, &lib.video_path(&id))?;
+        }
         thumb.save(lib.thumb_path(&id)).map_err(e)?;
         lib.insert(&NewCapture {
             id: &id,
@@ -323,6 +348,7 @@ fn store_capture(app: &AppHandle, img: &RgbaImage, source_app: &str, title: &str
             height: img.height(),
             source_app,
             source_title: title,
+            duration_ms: video.map(|v| v.1.max(1)).unwrap_or(0),
         })
         .map_err(e)?;
     }
@@ -331,6 +357,14 @@ fn store_capture(app: &AppHandle, img: &RgbaImage, source_app: &str, title: &str
 }
 
 fn open_editor(app: &AppHandle, id: &str) -> CmdResult<()> {
+    let is_video = {
+        let st = app.state::<AppState>();
+        let lib = st.library.lock().unwrap();
+        lib.get(id).ok().flatten().is_some_and(|m| m.duration_ms > 0)
+    };
+    if is_video {
+        return video::open_video_editor(app, id);
+    }
     let label = format!("editor-{id}");
     if let Some(w) = app.get_webview_window(&label) {
         let _ = w.set_focus();
@@ -418,6 +452,11 @@ async fn finish_region(app: AppHandle, token: String, rect: Option<Rect>) -> Cmd
         return Ok(String::new());
     }
     let (source_app, title) = source_at(&frozen, rect);
+    if mode == Mode::Video {
+        let clipped = capture::clip_rect(rect, w, h).ok_or("The selected area is empty")?;
+        video::prepare(&app, &frozen, clipped, source_app, title)?;
+        return Ok(String::new());
+    }
     if mode == Mode::Scroll {
         let clipped = capture::clip_rect(rect, w, h).ok_or("The selected area is empty")?;
         scroll::start(&app, &frozen, clipped, source_app, title, opts);
@@ -557,6 +596,7 @@ fn register_hotkeys(app: &AppHandle) -> Vec<String> {
         (TEXT_SHORTCUT.into(), Hotkey::Capture(Opts::of(Mode::Text)), None),
         (SCROLL_SHORTCUT.into(), Hotkey::Capture(Opts::of(Mode::Scroll)), None),
         (REPEAT_SHORTCUT.into(), Hotkey::Capture(Opts::of(Mode::Repeat)), None),
+        (VIDEO_SHORTCUT.into(), Hotkey::Capture(Opts::of(Mode::Video)), None),
         (LIBRARY_SHORTCUT.into(), Hotkey::Library, None),
     ];
     // Print Screen is often taken by the Windows Snipping Tool; try anyway.
@@ -811,6 +851,7 @@ struct Shortcuts {
     text: &'static str,
     scroll: &'static str,
     repeat: &'static str,
+    video: &'static str,
 }
 
 /// The Done and Cancel buttons of a scrolling capture.
@@ -829,6 +870,7 @@ fn get_shortcuts() -> Shortcuts {
         text: TEXT_SHORTCUT,
         scroll: SCROLL_SHORTCUT,
         repeat: REPEAT_SHORTCUT,
+        video: VIDEO_SHORTCUT,
     }
 }
 
@@ -857,6 +899,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let full = MenuItem::with_id(app, "fullscreen", "Capture full screen", true, Some(FULLSCREEN_SHORTCUT))?;
     let scrolling = MenuItem::with_id(app, "scroll", "Scrolling capture", true, Some(SCROLL_SHORTCUT))?;
     let text = MenuItem::with_id(app, "text", "Grab text", true, Some(TEXT_SHORTCUT))?;
+    let record = MenuItem::with_id(app, "video", "Record video", true, Some(VIDEO_SHORTCUT))?;
     let fixed = MenuItem::with_id(app, "fixed", "Fixed-size capture", true, None::<&str>)?;
     let repeat = MenuItem::with_id(app, "repeat", "Repeat last area", true, Some(REPEAT_SHORTCUT))?;
     let delayed = MenuItem::with_id(app, "region-delay", "Capture area in 5 seconds", true, None::<&str>)?;
@@ -877,7 +920,7 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let sep3 = PredefinedMenuItem::separator(app)?;
     Menu::with_items(
         app,
-        &[&region, &full, &scrolling, &text, &fixed, &repeat, &delayed, &sep1, &presets, &sep2, &library, &prefs, &sep3, &quit],
+        &[&region, &full, &scrolling, &record, &text, &fixed, &repeat, &delayed, &sep1, &presets, &sep2, &library, &prefs, &sep3, &quit],
     )
 }
 
@@ -898,6 +941,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "fullscreen" => begin_capture(app, Mode::FullScreen, None),
             "scroll" => begin_capture(app, Mode::Scroll, None),
             "text" => begin_capture(app, Mode::Text, None),
+            "video" => begin_capture(app, Mode::Video, None),
             "fixed" => begin_capture(app, Mode::Fixed, None),
             "repeat" => begin_capture(app, Mode::Repeat, None),
             id if id.starts_with("preset:") => {
@@ -991,6 +1035,7 @@ pub fn run() {
                 settings: Mutex::new(prefs),
                 capturing: std::sync::atomic::AtomicBool::new(false),
                 scroll_ctl: std::sync::atomic::AtomicU8::new(0),
+                video: Mutex::new(video::State::default()),
                 last_region: Mutex::new(
                     std::fs::read_to_string(data_dir.join("last-region.json"))
                         .ok()
@@ -1038,6 +1083,16 @@ pub fn run() {
             get_capture,
             read_original,
             read_image,
+            video::rec_sound,
+            video::set_rec_sound,
+            video::rec_start,
+            video::rec_control,
+            video::open_presenter,
+            video::present_record,
+            video::video_info,
+            video::video_strip,
+            video::export_video,
+            video::save_video_edits,
             save_edit,
             copy_image,
             copy_capture,

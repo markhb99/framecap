@@ -1,0 +1,454 @@
+//! Video in the app: the recording bar, saving recordings to the library, the
+//! video editor's trimming and exports, and talking over screenshots.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+use crate::capture::{self, FrozenScreen, Rect};
+use crate::ffmpeg::{self, Segment};
+use crate::recorder::{self, Options};
+use crate::{e, settings, store_media, AppState, CmdResult};
+
+pub const BAR_LABEL: &str = "recbar";
+pub const PRESENT_LABEL: &str = "present";
+const BAR_W: f64 = 452.0;
+const BAR_H: f64 = 56.0;
+
+/// A recording that has been set up or is running.
+#[derive(Default)]
+pub struct State {
+    pending: Option<Pending>,
+    ctl: Arc<AtomicU8>,
+    running: bool,
+}
+
+#[derive(Clone)]
+struct Pending {
+    opts: Options,
+    source_app: String,
+    title: String,
+}
+
+/// Whether a recording is set up or running.
+pub fn busy(app: &AppHandle) -> bool {
+    let st = app.state::<AppState>();
+    let v = st.video.lock().unwrap();
+    v.running || v.pending.is_some()
+}
+
+/// The video hotkey: stops a running recording, or starts choosing an area.
+pub fn hotkey(app: &AppHandle) -> bool {
+    let st = app.state::<AppState>();
+    let v = st.video.lock().unwrap();
+    if v.running {
+        v.ctl.store(recorder::STOP, Ordering::SeqCst);
+        true
+    } else {
+        v.pending.is_some()
+    }
+}
+
+/// After the area is chosen: keep the settings and show the bar with its
+/// Record button.
+pub fn prepare(app: &AppHandle, frozen: &FrozenScreen, rect: Rect, source_app: String, title: String) -> CmdResult<()> {
+    let s = settings(app);
+    let mon = frozen.logical;
+    let k = mon.w / frozen.image.width().max(1) as f64;
+    let opts = Options {
+        screen: frozen.screen,
+        rect,
+        fps: 30,
+        mic: s.record_mic,
+        system: s.record_system,
+        cursor: s.record_cursor,
+        own_windows: false,
+        pointer_scale: 1.0 / k,
+    };
+    {
+        let st = app.state::<AppState>();
+        let mut v = st.video.lock().unwrap();
+        v.pending = Some(Pending { opts, source_app, title });
+        v.ctl.store(recorder::RUN, Ordering::SeqCst);
+    }
+    let area = Rect { x: mon.x + rect.x * k, y: mon.y + rect.y * k, w: rect.w * k, h: rect.h * k };
+    open_bar(app, mon, area)
+}
+
+fn open_bar(app: &AppHandle, mon: Rect, area: Rect) -> CmdResult<()> {
+    if let Some(w) = app.get_webview_window(BAR_LABEL) {
+        let _ = w.destroy();
+    }
+    let gap = 12.0;
+    let x = (area.x + area.w / 2.0 - BAR_W / 2.0).clamp(mon.x + 8.0, mon.x + mon.w - BAR_W - 8.0);
+    let below = area.y + area.h + gap;
+    let above = area.y - gap - BAR_H;
+    let y = if below + BAR_H <= mon.y + mon.h - 8.0 {
+        below
+    } else if above >= mon.y + 8.0 {
+        above
+    } else {
+        mon.y + mon.h - BAR_H - 48.0
+    };
+    let size = format!("{}×{}", area.w.round(), area.h.round());
+    WebviewWindowBuilder::new(app, BAR_LABEL, WebviewUrl::App(format!("recbar.html?size={size}").into()))
+        .title("Framecap recording")
+        .decorations(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .content_protected(true)
+        .shadow(true)
+        .position(x, y)
+        .inner_size(BAR_W, BAR_H)
+        .min_inner_size(BAR_W, BAR_H)
+        .max_inner_size(BAR_W, BAR_H)
+        .build()
+        .map_err(e)?;
+    Ok(())
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub struct Sound {
+    mic: bool,
+    system: bool,
+    cursor: bool,
+}
+
+#[tauri::command]
+pub fn rec_sound(app: AppHandle) -> Sound {
+    let s = settings(&app);
+    Sound { mic: s.record_mic, system: s.record_system, cursor: s.record_cursor }
+}
+
+#[tauri::command]
+pub fn set_rec_sound(app: AppHandle, sound: Sound) -> CmdResult<()> {
+    let st = app.state::<AppState>();
+    let mut s = st.settings.lock().unwrap();
+    s.record_mic = sound.mic;
+    s.record_system = sound.system;
+    s.record_cursor = sound.cursor;
+    crate::settings::save(&st.data_dir, &s).map_err(e)?;
+    if let Some(p) = st.video.lock().unwrap().pending.as_mut() {
+        p.opts.mic = sound.mic;
+        p.opts.system = sound.system;
+        p.opts.cursor = sound.cursor;
+    }
+    Ok(())
+}
+
+/// The Record button: count down, then record until stopped.
+#[tauri::command]
+pub fn rec_start(app: AppHandle) -> CmdResult<()> {
+    let st = app.state::<AppState>();
+    let (pending, ctl) = {
+        let mut v = st.video.lock().unwrap();
+        if v.running {
+            return Ok(());
+        }
+        let p = v.pending.take().ok_or("Choose an area to record first")?;
+        v.running = true;
+        v.ctl.store(recorder::RUN, Ordering::SeqCst);
+        (p, v.ctl.clone())
+    };
+    let app2 = app.clone();
+    std::thread::spawn(move || run(app2, pending, ctl, true));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn rec_control(app: AppHandle, action: String) {
+    let st = app.state::<AppState>();
+    let mut v = st.video.lock().unwrap();
+    let code = match action.as_str() {
+        "pause" => recorder::PAUSE,
+        "resume" => recorder::RUN,
+        "stop" => recorder::STOP,
+        _ => recorder::CANCEL,
+    };
+    v.ctl.store(code, Ordering::SeqCst);
+    // Cancelled before recording started.
+    if code == recorder::CANCEL && !v.running {
+        v.pending = None;
+        drop(v);
+        if let Some(w) = app.get_webview_window(BAR_LABEL) {
+            let _ = w.destroy();
+        }
+    }
+}
+
+fn run(app: AppHandle, p: Pending, ctl: Arc<AtomicU8>, countdown: bool) {
+    let status = |s: recorder::Status| {
+        let _ = app.emit("rec-status", s);
+    };
+    let mut cancelled = false;
+    if countdown {
+        for n in (1..=3).rev() {
+            status(recorder::Status { state: "countdown", seconds: n as f64, warnings: vec![] });
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_millis(100));
+                if ctl.load(Ordering::SeqCst) == recorder::CANCEL {
+                    cancelled = true;
+                }
+            }
+            if cancelled {
+                break;
+            }
+        }
+    }
+    let state = app.state::<AppState>();
+    let work = state.cache_dir.join(format!("rec-{}", uuid::Uuid::new_v4().simple()));
+    let result = if cancelled { Ok(None) } else { recorder::record(p.opts, &work, ctl, status) };
+    state.video.lock().unwrap().running = false;
+    for label in [BAR_LABEL, PRESENT_LABEL] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.destroy();
+        }
+    }
+    let saved = match result {
+        Ok(Some(rec)) => store_media(&app, &rec.poster, &p.source_app, &p.title, Some((&rec.path, rec.duration_ms))).and_then(|id| {
+            let _ = std::fs::remove_dir_all(&work);
+            open_video_editor(&app, &id)
+        }),
+        Ok(None) => Ok(()),
+        Err(err) => Err(err),
+    };
+    if let Err(err) = saved {
+        log::error!("recording failed: {err}");
+        let _ = app.emit("capture-error", err);
+        crate::show_library(&app);
+    }
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+// ---------------------------------------------------------------- talking over screenshots
+
+/// Opens the window that shows the chosen captures one at a time, for
+/// recording a walkthrough with the microphone.
+#[tauri::command]
+pub async fn open_presenter(app: AppHandle, ids: Vec<String>) -> CmdResult<()> {
+    if let Some(w) = app.get_webview_window(PRESENT_LABEL) {
+        let _ = w.destroy();
+    }
+    let url = WebviewUrl::App(format!("present.html?ids={}", ids.join(",")).into());
+    WebviewWindowBuilder::new(&app, PRESENT_LABEL, url)
+        .title("Framecap: talk over screenshots")
+        .inner_size(1280.0, 860.0)
+        .min_inner_size(800.0, 560.0)
+        .center()
+        .focused(true)
+        .build()
+        .map_err(e)?;
+    Ok(())
+}
+
+/// Records the presenter's stage (`stage` in CSS pixels of the window).
+#[tauri::command]
+pub async fn present_record(app: AppHandle, window: tauri::Window, stage: Rect, title: String) -> CmdResult<()> {
+    {
+        let st = app.state::<AppState>();
+        if st.video.lock().unwrap().running {
+            return Ok(());
+        }
+    }
+    let scale = window.scale_factor().map_err(e)?;
+    let pos = window.inner_position().map_err(e)?;
+    let (px, py) = (pos.x as f64 + stage.x * scale, pos.y as f64 + stage.y * scale);
+    let (pw, ph) = (stage.w * scale, stage.h * scale);
+    let (cx, cy) = (px + pw / 2.0, py + ph / 2.0);
+    let monitor = app.monitor_from_point(cx, cy).map_err(e)?.or(app.primary_monitor().map_err(e)?).ok_or("No monitor found")?;
+    let (mpos, msize) = (monitor.position(), monitor.size());
+    let frozen = capture::freeze_monitor_at(cx, cy, (mpos.x, mpos.y), (msize.width, msize.height), monitor.scale_factor())?;
+    let k = frozen.image.width() as f64 / msize.width.max(1) as f64;
+    let rect = Rect { x: (px - mpos.x as f64) * k, y: (py - mpos.y as f64) * k, w: pw * k, h: ph * k };
+    let rect = capture::clip_rect(rect, frozen.image.width() as f64, frozen.image.height() as f64).ok_or("The stage is off the screen")?;
+    let s = settings(&app);
+    let opts = Options {
+        screen: frozen.screen,
+        rect,
+        fps: 30,
+        mic: s.record_mic,
+        system: false,
+        cursor: true,
+        own_windows: true,
+        pointer_scale: monitor.scale_factor() * k,
+    };
+    let st = app.state::<AppState>();
+    let ctl = {
+        let mut v = st.video.lock().unwrap();
+        v.running = true;
+        v.ctl.store(recorder::RUN, Ordering::SeqCst);
+        v.ctl.clone()
+    };
+    let p = Pending { opts, source_app: "Framecap".into(), title };
+    std::thread::spawn(move || run(app, p, ctl, true));
+    Ok(())
+}
+
+// ---------------------------------------------------------------- video editor
+
+pub fn open_video_editor(app: &AppHandle, id: &str) -> CmdResult<()> {
+    let label = format!("video-{id}");
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("video.html?id={id}").into()))
+        .title("Framecap Video")
+        .inner_size(1180.0, 800.0)
+        .min_inner_size(720.0, 480.0)
+        .center()
+        .focused(true)
+        .build()
+        .map_err(e)?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoInfo {
+    id: String,
+    path: String,
+    duration_s: f64,
+    width: u32,
+    height: u32,
+    has_audio: bool,
+    title: String,
+    created_at: i64,
+}
+
+fn video_file(app: &AppHandle, id: &str) -> CmdResult<(PathBuf, crate::library::CaptureMeta)> {
+    let st = app.state::<AppState>();
+    let lib = st.library.lock().unwrap();
+    let meta = lib.get(id).map_err(e)?.ok_or("This video is no longer in the library")?;
+    Ok((lib.video_path(id), meta))
+}
+
+#[tauri::command]
+pub async fn video_info(app: AppHandle, id: String) -> CmdResult<VideoInfo> {
+    let (path, meta) = video_file(&app, &id)?;
+    let p = ffmpeg::probe(&path)?;
+    let title = [meta.source_title.as_str(), meta.source_app.as_str()].into_iter().find(|s| !s.is_empty()).unwrap_or("Screen recording").to_string();
+    Ok(VideoInfo {
+        id,
+        path: path.to_string_lossy().into(),
+        duration_s: p.duration_s,
+        width: p.width,
+        height: p.height,
+        has_audio: p.has_audio,
+        title,
+        created_at: meta.created_at,
+    })
+}
+
+/// A strip of small frames for the timeline.
+#[tauri::command]
+pub async fn video_strip(app: AppHandle, id: String) -> CmdResult<String> {
+    let (path, _) = video_file(&app, &id)?;
+    let st = app.state::<AppState>();
+    std::fs::create_dir_all(&st.cache_dir).map_err(e)?;
+    let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let out = st.cache_dir.join(format!("strip-{id}-{stamp}.jpg"));
+    if !out.exists() {
+        let p = ffmpeg::probe(&path)?;
+        ffmpeg::filmstrip(&path, p, 24, 72, &out)?;
+    }
+    Ok(out.to_string_lossy().into())
+}
+
+fn clean_segments(segments: Vec<Segment>, duration: f64) -> CmdResult<Vec<Segment>> {
+    let segs: Vec<Segment> = segments
+        .into_iter()
+        .map(|(a, b)| (a.clamp(0.0, duration), b.clamp(0.0, duration)))
+        .filter(|(a, b)| b - a >= 0.05)
+        .collect();
+    if segs.is_empty() {
+        return Err("Nothing is left to save. Keep at least part of the video.".into());
+    }
+    Ok(segs)
+}
+
+/// Saves the kept parts as an MP4 or an animated GIF at `path`.
+#[tauri::command]
+pub async fn export_video(
+    app: AppHandle,
+    id: String,
+    segments: Vec<Segment>,
+    path: String,
+    kind: String,
+    gif_width: Option<u32>,
+    gif_fps: Option<u32>,
+) -> CmdResult<()> {
+    let (src, _) = video_file(&app, &id)?;
+    let p = ffmpeg::probe(&src)?;
+    let segs = clean_segments(segments, p.duration_s)?;
+    let total: f64 = segs.iter().map(|(a, b)| b - a).sum();
+    let dst = PathBuf::from(&path);
+    let args = if kind == "gif" {
+        let width = gif_width.unwrap_or(800).clamp(120, p.width.max(120));
+        ffmpeg::gif_args(&src, &dst, &segs, width, gif_fps.unwrap_or(12).clamp(4, 30))
+    } else {
+        ffmpeg::mp4_args(&src, &dst, &segs, p)?
+    };
+    let app2 = app.clone();
+    let id2 = id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        ffmpeg::run(&args, total, |f| {
+            let _ = app2.emit("video-progress", (&id2, f));
+        })
+    })
+    .await
+    .map_err(e)??;
+    Ok(())
+}
+
+/// Replaces the video in the library with just the kept parts.
+#[tauri::command]
+pub async fn save_video_edits(app: AppHandle, id: String, segments: Vec<Segment>) -> CmdResult<()> {
+    let (src, _) = video_file(&app, &id)?;
+    let p = ffmpeg::probe(&src)?;
+    let segs = clean_segments(segments, p.duration_s)?;
+    let total: f64 = segs.iter().map(|(a, b)| b - a).sum();
+    let tmp = src.with_extension("new.mp4");
+    let args = ffmpeg::mp4_args(&src, &tmp, &segs, p)?;
+    let app2 = app.clone();
+    let id2 = id.clone();
+    let tmp2 = tmp.clone();
+    let src2 = src.clone();
+    let poster = tauri::async_runtime::spawn_blocking(move || -> CmdResult<image::RgbaImage> {
+        ffmpeg::run(&args, total, |f| {
+            let _ = app2.emit("video-progress", (&id2, f));
+        })?;
+        std::fs::rename(&tmp2, &src2).map_err(e)?;
+        let still = src2.with_extension("poster.jpg");
+        ffmpeg::still(&src2, (total / 2.0).min(1.0), &still)?;
+        let img = image::open(&still).map_err(e)?.to_rgba8();
+        let _ = std::fs::remove_file(&still);
+        Ok(img)
+    })
+    .await
+    .map_err(e)??;
+    let st = app.state::<AppState>();
+    {
+        let lib = st.library.lock().unwrap();
+        std::fs::write(lib.original_path(&id), crate::encode_png(&poster)?).map_err(e)?;
+        capture::thumbnail(&poster).save(lib.thumb_path(&id)).map_err(e)?;
+        lib.set_duration(&id, (total * 1000.0).round().max(1.0) as i64).map_err(e)?;
+    }
+    let _ = app.emit("library-changed", &id);
+    Ok(())
+}
+
+/// Moves a finished recording into the library folder.
+pub fn move_file(from: &Path, to: &Path) -> CmdResult<()> {
+    if std::fs::rename(from, to).is_err() {
+        std::fs::copy(from, to).map_err(e)?;
+        let _ = std::fs::remove_file(from);
+    }
+    Ok(())
+}

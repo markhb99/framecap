@@ -247,6 +247,7 @@ async function start() {
       fixed = data.fixed;
       hint.textContent = `Fixed size ${fixed[0]} × ${fixed[1]}: move the box and click to capture · Esc to cancel`;
     }
+    if (data.mode === "video") hint.textContent = "Record video: drag over an area, click a window, or press Enter for the whole screen · Esc to cancel";
     if (data.mode === "scroll") hint.textContent = "Scrolling capture: drag over the part that scrolls, or click a window · Esc to cancel";
     img.src = fileUrl(data.imagePath);
     await img.decode().catch(() => undefined);

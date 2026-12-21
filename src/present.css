@@ -1,0 +1,21 @@
+.pres .pstage { flex: 1; min-height: 0; position: relative; background: #111318; }
+.pres canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.pres .count { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.pres .arrow { font-size: 15px; margin: 0 4px; }
+.pres .status { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.pres[data-state="recording"] .status { color: #e5383b; }
+.pres .rec { display: inline-flex; align-items: center; gap: 8px; background: #e5383b; color: #fff; border-color: #e5383b; font-weight: 600; }
+.pres .rec:hover { background: #cf2a2d; }
+.pres .rec .dot { width: 9px; height: 9px; border-radius: 50%; background: #fff; }
+.pres .stop { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.pres .stop .sq { width: 11px; height: 11px; border-radius: 2px; background: #e5383b; }
+.pres[data-state="ready"] #pause, .pres[data-state="ready"] #stop, .pres[data-state="ready"] #cancel { display: none; }
+.pres:not([data-state="ready"]) #rec, .pres:not([data-state="ready"]) #mic { display: none; }
+.pres #swatches .sw { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border); }
+.pres #swatches .sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.pres #mic[aria-pressed="false"] { color: var(--muted); opacity: .6; }
+.pres #pen[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+/* Tips would show up in the video, under the toolbar. */
+.pres[data-state="countdown"] [data-tip]:hover::after,
+.pres[data-state="recording"] [data-tip]:hover::after,
+.pres[data-state="paused"] [data-tip]:hover::after { display: none; }

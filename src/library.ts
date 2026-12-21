@@ -86,6 +86,15 @@ function card(c: CaptureMeta): HTMLElement {
   const size = document.createElement("span");
   size.textContent = `· ${c.width}×${c.height}`;
   sub.append(when, size);
+  if (c.durationMs) {
+    const play = document.createElement("span");
+    play.className = "play";
+    play.innerHTML = icon("play", 22);
+    const len = document.createElement("span");
+    len.className = "duration";
+    len.textContent = clock(c.durationMs / 1000);
+    thumb.append(play, len);
+  }
   if (c.hasEdits) {
     const b = document.createElement("span");
     b.className = "badge";
@@ -111,7 +120,7 @@ function card(c: CaptureMeta): HTMLElement {
   };
   actions.append(
     mk("open", "Open in editor", () => void api.openCapture(c.id)),
-    mk("copy", "Copy", () => void copyCapture(c.id)),
+    ...(c.durationMs ? [] : [mk("copy", "Copy", () => void copyCapture(c.id))]),
     mk("trash", "Delete", () => deleteWithUndo(c.id), "danger"),
   );
 
@@ -141,7 +150,7 @@ function card(c: CaptureMeta): HTMLElement {
       deleteWithUndo(c.id);
       next?.focus();
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") void copyCapture(c.id);
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !c.durationMs) void copyCapture(c.id);
   });
   return el;
 }
@@ -180,7 +189,31 @@ function makeGuide() {
     setTimeout(() => document.body.classList.remove("picking-hint"), 4000);
     return;
   }
-  void openGuideDialog(picked.map((id) => known.get(id)!), clearPicks);
+  const pics = picked.map((id) => known.get(id)!).filter((c) => !c.durationMs);
+  if (!pics.length) {
+    toast("Guides are made from pictures. Pick some screenshots, not videos.", false);
+    return;
+  }
+  void openGuideDialog(pics, clearPicks);
+}
+
+/** Opens the presenter with the picked screenshots, to record a walkthrough. */
+function talkOver() {
+  const ids = picked.filter((id) => !known.get(id)?.durationMs);
+  if (!ids.length) {
+    toast("Pick the screenshots to talk over first: click the circle on each one, in order.");
+    return;
+  }
+  void api.openPresenter(ids).then(clearPicks);
+}
+
+/** 75 seconds as 1:15. */
+function clock(s: number) {
+  const t = Math.max(0, Math.round(s));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
 async function copyCapture(id: string) {
@@ -255,7 +288,7 @@ function showMenu(x: number, y: number, c: CaptureMeta) {
     m.append(b);
   };
   item("open", "Open in editor", () => void api.openCapture(c.id), "Enter");
-  item("copy", "Copy image", () => void copyCapture(c.id), prettyShortcut("CommandOrControl+C"));
+  if (!c.durationMs) item("copy", "Copy image", () => void copyCapture(c.id), prettyShortcut("CommandOrControl+C"));
   m.append(document.createElement("hr"));
   item("trash", "Delete", () => deleteWithUndo(c.id), "Del", "danger");
   document.body.append(m);
@@ -379,6 +412,8 @@ $("size-s").addEventListener("click", () => setCardSize(true));
 $("make-guide").addEventListener("click", makeGuide);
 $("pick-guide").addEventListener("click", makeGuide);
 $("pick-clear").addEventListener("click", clearPicks);
+$("pick-video").addEventListener("click", talkOver);
+$("mode-video").addEventListener("click", () => capture("video"));
 $("size-l").addEventListener("click", () => setCardSize(false));
 setCardSize(Boolean(localStorage.getItem("smallCards")));
 
@@ -673,6 +708,10 @@ async function start() {
   const repeatKey = prettyShortcut(s.repeat);
   $("set-kbd-repeat").textContent = repeatKey;
   $("kbd-repeat").textContent = repeatKey;
+  const videoKey = prettyShortcut(s.video);
+  $("kbd-video").textContent = videoKey;
+  $("set-kbd-video").textContent = videoKey;
+  $("mode-video").dataset.tip = `Record an area, a window or the screen, with sound. ${videoKey} again stops it.`;
   $("mode-scroll").dataset.tip = `Capture a long page by scrolling it (${scrollKey})`;
   $("mode-text").dataset.tip = `Select an area and copy its words (${textKey})`;
   $("capture-full").dataset.tip = `Capture the whole screen (${fullKey})`;

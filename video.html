@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Framecap Video</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/editor/editor.css" />
+    <link rel="stylesheet" href="/src/video.css" />
+    <script type="module" src="/src/video.ts"></script>
+  </head>
+  <body class="editor vid">
+    <header class="etop">
+      <div class="cluster">
+        <button id="open-library" class="ghost" data-tip="See all your captures"><span data-icon="all"></span>Library</button>
+        <button id="new-video" class="new-capture" data-tip="Record another video"><span data-icon="video"></span>New recording</button>
+      </div>
+      <div class="divider"></div>
+      <div class="cluster">
+        <button id="undo" class="ghost icon-only" data-tip="Undo (Ctrl+Z)" aria-label="Undo"><span data-icon="undo"></span></button>
+        <button id="redo" class="ghost icon-only" data-tip="Redo (Ctrl+Shift+Z)" aria-label="Redo"><span data-icon="redo"></span></button>
+      </div>
+      <div class="doc-title" id="doc-title"></div>
+      <div class="cluster">
+        <span class="save-state muted" id="save-state"></span>
+        <button id="delete-capture" class="ghost icon-only danger-text" data-tip="Delete this video" aria-label="Delete this video"><span data-icon="trash"></span></button>
+        <button id="apply" data-tip="Replace the video in your library with the trimmed one"><span data-icon="check"></span>Save trims</button>
+        <button id="save-gif" data-tip="Save as an animated GIF"><span data-icon="gif"></span>GIF…</button>
+        <button id="save-mp4" class="primary" data-tip="Save as an MP4 file (Ctrl+S)"><span data-icon="save"></span>Save MP4…</button>
+      </div>
+    </header>
+
+    <main class="vstage" id="vstage">
+      <video id="video" preload="auto" playsinline></video>
+      <div class="vbusy" id="busy" hidden><div class="bar"><span id="busy-fill"></span></div><div id="busy-text">Working…</div></div>
+    </main>
+
+    <footer class="vfoot">
+      <div class="transport">
+        <button id="play" class="ghost icon-only" aria-label="Play" data-tip="Play or pause (Space)"><span data-icon="play"></span></button>
+        <span class="vtime" id="time">0:00 / 0:00</span>
+        <span class="muted small" id="kept"></span>
+        <span class="spacer"></span>
+        <button id="cut" disabled data-tip="Remove the highlighted part (Delete)"><span data-icon="scissors"></span>Cut out selection</button>
+        <button id="keep" disabled data-tip="Keep only the highlighted part"><span data-icon="trim"></span>Keep only selection</button>
+        <button id="reset" class="ghost" data-tip="Put back everything you cut">Reset</button>
+      </div>
+      <div class="timeline" id="timeline" tabindex="0" aria-label="Timeline">
+        <div class="film" id="strip"></div>
+        <div class="shade left" id="shade-l"></div>
+        <div class="shade right" id="shade-r"></div>
+        <div id="cuts"></div>
+        <div class="sel" id="sel" hidden></div>
+        <div class="handle start" id="h-start" data-tip="Drag to trim the start"></div>
+        <div class="handle end" id="h-end" data-tip="Drag to trim the end"></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+      <p class="muted small hint">Drag the yellow handles to trim the ends. Drag across the timeline to highlight a part, then cut it out.</p>
+    </footer>
+
+    <div class="pop" id="gif-pop" hidden>
+      <h3>Save as GIF</h3>
+      <label class="field"><span class="label">Width</span>
+        <select id="gif-width"><option value="480">480 px (small)</option><option value="640">640 px</option><option value="800" selected>800 px</option><option value="1200">1200 px</option><option value="0">Original size</option></select></label>
+      <label class="field"><span class="label">Smoothness</span>
+        <select id="gif-fps"><option value="8">8 frames a second (smallest)</option><option value="12" selected>12 frames a second</option><option value="20">20 frames a second (smoothest)</option></select></label>
+      <p class="muted small" id="gif-note"></p>
+      <div class="btn-row"><button id="gif-cancel" class="ghost">Cancel</button><button id="gif-go" class="primary">Save GIF…</button></div>
+    </div>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

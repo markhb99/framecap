@@ -1,0 +1,31 @@
+html, body.rbar { height: 100%; margin: 0; overflow: hidden; }
+body.rbar {
+  display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; box-sizing: border-box;
+  background: #17181c; color: #f2f3f5; border: 1px solid #3a3d45; border-radius: 12px;
+  -webkit-user-select: none; user-select: none;
+}
+.rbar button { height: 36px; color: #e6e7ea; background: transparent; border: 1px solid transparent; }
+.rbar button:hover { background: #2a2c32; }
+.rbar .rec { display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; background: #e5383b; color: #fff; font-weight: 600; border-radius: 9px; }
+.rbar .rec:hover { background: #cf2a2d; }
+.rbar .dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+.rbar .info { flex: 1; min-width: 0; line-height: 1.2; }
+.rbar #time { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rbar .sub { font-size: 11px; color: #a6a9b2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rbar .toggles { display: flex; gap: 2px; }
+.rbar .tog, .rbar .ctl { width: 36px; padding: 0; display: grid; place-items: center; border-radius: 8px; }
+.rbar .tog[aria-pressed="false"] { color: #6b6f78; }
+.rbar .tog[aria-pressed="false"] svg { opacity: 0.5; }
+.rbar .tog[aria-pressed="false"]::after { content: ""; position: absolute; width: 22px; height: 2px; background: #e5383b; transform: rotate(-45deg); }
+.rbar .tog { position: relative; }
+.rbar .stop .sq { width: 14px; height: 14px; border-radius: 3px; background: #e5383b; }
+.rbar .stop { background: #2a2c32; }
+
+/* Ready: Record and switches. Recording: timer and controls. */
+.rbar[data-state="ready"] .info #time { display: none; }
+.rbar[data-state="ready"] #pause, .rbar[data-state="ready"] #stop { display: none; }
+.rbar:not([data-state="ready"]) .rec, .rbar:not([data-state="ready"]) .toggles { display: none; }
+.rbar[data-state="recording"] #time::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: #e5383b; animation: blink 1.2s ease-in-out infinite; vertical-align: 1px; }
+.rbar[data-state="countdown"] #pause, .rbar[data-state="saving"] #pause, .rbar[data-state="saving"] #stop, .rbar[data-state="saving"] #cancel { display: none; }
+.rbar[data-state="countdown"] #time { color: #ffb000; }
+@keyframes blink { 50% { opacity: 0.25; } }

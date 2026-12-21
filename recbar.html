@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Recording</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/recbar.css" />
+    <script type="module" src="/src/recbar.ts"></script>
+  </head>
+  <body class="rbar" data-state="ready">
+    <button id="rec" class="rec" aria-label="Start recording" data-tip="Start recording"><span class="dot"></span><span id="rec-label">Record</span></button>
+    <div class="info">
+      <div id="time">0:00</div>
+      <div id="sub" class="sub"></div>
+    </div>
+    <div class="toggles">
+      <button id="mic" class="tog" aria-pressed="true" data-tip="Microphone"><span data-icon="mic"></span></button>
+      <button id="sys" class="tog" aria-pressed="true" data-tip="Computer sound"><span data-icon="speaker"></span></button>
+      <button id="ptr" class="tog" aria-pressed="true" data-tip="Show the pointer"><span data-icon="pointer"></span></button>
+    </div>
+    <button id="pause" class="ctl" aria-label="Pause" data-tip="Pause"><span data-icon="pause"></span></button>
+    <button id="stop" class="ctl stop" aria-label="Stop and save" data-tip="Stop and save"><span class="sq"></span></button>
+    <button id="cancel" class="ctl ghost" aria-label="Cancel" data-tip="Throw away"><span data-icon="close"></span></button>
+  </body>
+</html>

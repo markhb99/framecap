@@ -22,6 +22,7 @@
           <button id="mode-scroll" class="mode"><span data-icon="scroll"></span>Scrolling</button>
           <button id="mode-text" class="mode wide"><span data-icon="grab_text"></span>Grab text</button>
           <button id="mode-timer" class="mode wide" aria-haspopup="menu"><span data-icon="timer"></span><span id="timer-label">Timer</span></button>
+          <button id="mode-video" class="mode wide full"><span data-icon="video"></span>Record video<kbd id="kbd-video"></kbd></button>
         </div>
         <div id="timer-menu" class="menu" role="menu" hidden>
           <div class="menu-title">Capture after a delay</div>
@@ -80,6 +81,7 @@
           <span data-icon="guide"></span><strong id="pick-count"></strong>
           <span class="muted small">Click captures in the order you want them</span>
           <button class="primary" id="pick-guide">Make a guide</button>
+          <button id="pick-video"><span data-icon="present"></span>Talk over them</button>
           <button class="ghost" id="pick-clear">Clear</button>
         </div>
 
@@ -118,6 +120,7 @@
           <div class="row"><div>Grab text</div><kbd id="set-kbd-text"></kbd></div>
           <div class="row"><div>Open this library from anywhere</div><kbd id="set-kbd-lib"></kbd></div>
           <div class="row"><div>Repeat the last area</div><kbd id="set-kbd-repeat"></kbd></div>
+          <div class="row"><div>Record a video (press again to stop)</div><kbd id="set-kbd-video"></kbd></div>
           <div class="row"><div>While selecting</div><span class="muted small">Click a window or open menu to take it · Enter for the full screen · Esc to cancel</span></div>
           <h3 id="presets-heading">Presets</h3>
           <p class="muted small preset-intro">A preset saves a way of capturing, such as "menu with a 3 second delay, straight to the clipboard". Give one a hotkey to run it from anywhere.</p>

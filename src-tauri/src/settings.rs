@@ -24,6 +24,11 @@ pub struct Settings {
     pub fixed_height: u32,
     /// Saved capture setups, each optionally on its own hotkey.
     pub presets: Vec<Preset>,
+    /// Video recording: record the microphone and the computer's sound.
+    pub record_mic: bool,
+    pub record_system: bool,
+    /// Show the pointer in videos.
+    pub record_cursor: bool,
 }
 
 /// A saved capture setup.
@@ -91,6 +96,9 @@ impl Default for Settings {
             fixed_width: 1280,
             fixed_height: 720,
             presets: starter_presets(),
+            record_mic: true,
+            record_system: true,
+            record_cursor: true,
         }
     }
 }

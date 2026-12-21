@@ -1,7 +1,8 @@
 # Framecap
 
-A fast, private screenshot tool for Windows and Mac. Capture an area, a window
-or the whole screen, mark it up, and find any capture later by the text in it.
+A fast, private screenshot and screen recording tool for Windows and Mac.
+Capture an area, a window or the whole screen, mark it up, record a video, and
+find any capture later by the text in it.
 
 Working name; easy to change in `src-tauri/tauri.conf.json`.
 
@@ -42,6 +43,22 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
   each, or Ctrl/Cmd-click them in order), then **Make a guide**. Choose Step by
   step, Grid or Before / after, add a title and a line for each step, and the
   guide is saved as a new capture you can mark up, copy or export.
+- **Record video** (`Ctrl+Alt+V`, `⌘⌥V`, or *Record video* in the sidebar
+  and tray): select an area, click a window or press Enter for the whole
+  screen, then press Record. A small bar outside the recorded area shows the
+  time, with pause, stop and cancel; press the hotkey again to stop. Turn the
+  microphone, system sound and mouse pointer on or off on the bar. System
+  sound needs macOS 13 or later on a Mac; Framecap asks for the microphone
+  and screen-and-audio permissions the first time.
+- **Video editor**: recordings open with a filmstrip timeline. Drag the yellow
+  handles to trim the ends, drag across the timeline to highlight a part, then
+  *Cut out selection* or *Keep only selection*. Undo/redo, play, and *Save
+  trims* to replace the library copy, or *Save MP4…* to save a trimmed copy.
+- **Animated GIFs**: *GIF…* in the video editor saves the kept parts as a GIF
+  at the width and smoothness you choose, with colours tuned to the clip.
+- **Talk over screenshots**: pick captures in the library, then *Talk over
+  them*. Step through them with Next/Back (or the arrow keys), draw on them
+  with the pen, and your voice and the slides are recorded as one video.
 - **Open the library from anywhere** with `Ctrl+Alt+L` (`⌘⌥L`).
 - **Editor** with arrow (one or two heads), line, freehand pen, box and
   ellipse (outline or filled), highlighter, blur (pixelate, smooth blur or
@@ -89,6 +106,8 @@ Needs Node 22+ and Rust (stable). On Linux, also the
 
 ```sh
 npm install
+# Recording needs FFmpeg: put one at src-tauri/binaries/ffmpeg-<target triple>
+# (for example ffmpeg-x86_64-pc-windows-msvc.exe), or have it on your PATH.
 npm run tauri dev      # run the app with live reload
 npm test               # editor logic tests
 cd src-tauri && cargo test
@@ -100,7 +119,12 @@ npm run tauri build    # installers for the current OS
 - **Tauri 2**: a Rust core with a web UI, one codebase for Windows and Mac,
   much smaller and lighter than Electron.
 - **Capture**: [`xcap`](https://github.com/nashaofu/xcap) for screens and
-  windows (Windows Graphics/GDI, macOS CoreGraphics).
+  windows (Windows Graphics/GDI, macOS CoreGraphics), and its video recorder
+  (DXGI on Windows, ScreenCaptureKit on Mac) for recordings.
+- **Video**: frames go to a small FFmpeg built by CI (`.github/workflows/ffmpeg.yml`)
+  that ships beside the app and encodes H.264 with the system's own encoder
+  (Media Foundation or VideoToolbox). Sound is recorded with `cpal` (microphone,
+  and Windows system sound) and ScreenCaptureKit (Mac system sound).
 - **Library**: SQLite with FTS5 full-text search, files in the app's data folder.
 - **OCR**: Tesseract (WebAssembly) with bundled English data, fully offline.
 - **Editor**: a canvas editor in TypeScript; annotations are stored as JSON
@@ -111,11 +135,13 @@ npm run tauri build    # installers for the current OS
 | `src-tauri/src/lib.rs` | App setup, hotkeys, tray, commands |
 | `src-tauri/src/capture.rs` | Screen/window capture and cropping |
 | `src-tauri/src/library.rs` | Capture database and search |
+| `src-tauri/src/recorder.rs`, `video.rs`, `ffmpeg.rs` | Recording, sound, video edits |
+| `src/video.ts`, `src/recbar.ts`, `src/present.ts` | Video editor, recording bar, talk-over |
 | `src/overlay.ts` | Area/window selection screen |
 | `src/editor/` | Markup editor |
 | `src/library.ts`, `src/ocr.ts` | Library window and text recognition |
 
 ## Next up
 
-Screen video and GIF recording, share destinations, sending captures to a
-phone, and code signing.
+Webcam in recordings, share destinations, sending captures to a phone, and
+code signing.

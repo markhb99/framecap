@@ -11,7 +11,36 @@ export interface CaptureMeta {
   hasOcr: boolean;
   imagePath: string;
   thumbPath: string;
+  /** Videos only: length in milliseconds (0 for pictures) and the MP4. */
+  durationMs: number;
+  videoPath: string | null;
 }
+
+export interface RecSound {
+  mic: boolean;
+  system: boolean;
+  cursor: boolean;
+}
+
+export interface RecStatus {
+  state: "countdown" | "recording" | "paused" | "saving";
+  seconds: number;
+  warnings: string[];
+}
+
+export interface VideoInfo {
+  id: string;
+  path: string;
+  durationS: number;
+  width: number;
+  height: number;
+  hasAudio: boolean;
+  title: string;
+  createdAt: number;
+}
+
+/** A kept part of a video, [start, end] in seconds. */
+export type Segment = [number, number];
 
 export interface Settings {
   hideOnMinimize: boolean;
@@ -23,6 +52,9 @@ export interface Settings {
   fixedWidth: number;
   fixedHeight: number;
   presets: Preset[];
+  recordMic: boolean;
+  recordSystem: boolean;
+  recordCursor: boolean;
 }
 
 export type PresetMode = "region" | "fullscreen" | "scroll" | "text" | "fixed" | "repeat";
@@ -44,7 +76,7 @@ export interface WindowHit {
   title: string;
 }
 
-export type CaptureMode = "region" | "fullscreen" | "text" | "scroll" | "fixed" | "repeat";
+export type CaptureMode = "region" | "fullscreen" | "text" | "scroll" | "fixed" | "repeat" | "video";
 
 export interface OverlayData {
   imagePath: string;
@@ -97,13 +129,25 @@ export const api = {
   getLaunchAtLogin: () => invoke<boolean>("get_launch_at_login"),
   setLaunchAtLogin: (enabled: boolean) => invoke<boolean>("set_launch_at_login", { enabled }),
   openDataFolder: () => invoke<void>("open_data_folder"),
-  getShortcuts: () => invoke<{ region: string; fullScreen: string; library: string; text: string; scroll: string; repeat: string }>("get_shortcuts"),
+  getShortcuts: () => invoke<{ region: string; fullScreen: string; library: string; text: string; scroll: string; repeat: string; video: string }>("get_shortcuts"),
   runPreset: (id: string) => invoke<void>("run_preset", { id }),
   scrollControl: (action: "done" | "cancel") => invoke<void>("scroll_control", { action }),
   getOverlay: (token: string) => invoke<OverlayData>("get_overlay", { token }),
   finishRegion: (token: string, rect: WindowHit["rect"] | null) =>
     invoke<string>("finish_region", { token, rect }),
   cancelRegion: (token: string) => invoke<void>("cancel_region", { token }),
+  recSound: () => invoke<RecSound>("rec_sound"),
+  setRecSound: (sound: RecSound) => invoke<void>("set_rec_sound", { sound }),
+  recStart: () => invoke<void>("rec_start"),
+  recControl: (action: "pause" | "resume" | "stop" | "cancel") => invoke<void>("rec_control", { action }),
+  openPresenter: (ids: string[]) => invoke<void>("open_presenter", { ids }),
+  presentRecord: (stage: { x: number; y: number; w: number; h: number }, title: string) =>
+    invoke<void>("present_record", { stage, title }),
+  videoInfo: (id: string) => invoke<VideoInfo>("video_info", { id }),
+  videoStrip: (id: string) => invoke<string>("video_strip", { id }),
+  exportVideo: (id: string, segments: Segment[], path: string, kind: "mp4" | "gif", gifWidth?: number, gifFps?: number) =>
+    invoke<void>("export_video", { id, segments, path, kind, gifWidth: gifWidth ?? null, gifFps: gifFps ?? null }),
+  saveVideoEdits: (id: string, segments: Segment[]) => invoke<void>("save_video_edits", { id, segments }),
 };
 
 /** Shows "CommandOrControl+Shift+1" as ⌘⇧1 on a Mac and Ctrl+Shift+1 elsewhere. */

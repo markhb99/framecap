@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Framecap records your voice with screen recordings when the microphone is switched on.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Framecap records your computer's sound with screen recordings when computer sound is switched on.</string>
+</dict>
+</plist>

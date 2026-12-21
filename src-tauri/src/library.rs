@@ -27,6 +27,10 @@ pub struct CaptureMeta {
     /// The image to show: the edited version if there is one, else the original.
     pub image_path: String,
     pub thumb_path: String,
+    /// Videos: the length in milliseconds and the MP4 file. The image is a
+    /// still from the video, used for the thumbnail and text search.
+    pub duration_ms: i64,
+    pub video_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -43,6 +47,7 @@ pub struct NewCapture<'a> {
     pub height: u32,
     pub source_app: &'a str,
     pub source_title: &'a str,
+    pub duration_ms: i64,
 }
 
 impl Library {
@@ -87,7 +92,14 @@ impl Library {
                  id UNINDEXED, source_app, source_title, ocr_text,
                  tokenize = 'unicode61 remove_diacritics 2'
              );",
-        )
+        )?;
+        let has_duration = conn
+            .prepare("SELECT 1 FROM pragma_table_info('captures') WHERE name = 'duration_ms'")?
+            .exists([])?;
+        if !has_duration {
+            conn.execute_batch("ALTER TABLE captures ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;")?;
+        }
+        Ok(())
     }
 
     pub fn original_path(&self, id: &str) -> PathBuf {
@@ -99,15 +111,18 @@ impl Library {
     pub fn annotations_path(&self, id: &str) -> PathBuf {
         self.root.join("captures").join(format!("{id}.json"))
     }
+    pub fn video_path(&self, id: &str) -> PathBuf {
+        self.root.join("captures").join(format!("{id}.mp4"))
+    }
     pub fn thumb_path(&self, id: &str) -> PathBuf {
         self.root.join("thumbs").join(format!("{id}.jpg"))
     }
 
     pub fn insert(&self, c: &NewCapture) -> rusqlite::Result<()> {
         self.conn.execute(
-            "INSERT INTO captures (id, created_at, width, height, source_app, source_title)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![c.id, c.created_at, c.width, c.height, c.source_app, c.source_title],
+            "INSERT INTO captures (id, created_at, width, height, source_app, source_title, duration_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![c.id, c.created_at, c.width, c.height, c.source_app, c.source_title, c.duration_ms],
         )?;
         self.conn.execute(
             "INSERT INTO captures_fts (id, source_app, source_title, ocr_text) VALUES (?1, ?2, ?3, '')",
@@ -134,6 +149,14 @@ impl Library {
         Ok(())
     }
 
+    pub fn set_duration(&self, id: &str, duration_ms: i64) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE captures SET duration_ms = ?2 WHERE id = ?1",
+            params![id, duration_ms],
+        )?;
+        Ok(())
+    }
+
     pub fn exists(&self, id: &str) -> rusqlite::Result<bool> {
         Ok(self
             .conn
@@ -145,7 +168,7 @@ impl Library {
     pub fn get(&self, id: &str) -> rusqlite::Result<Option<CaptureMeta>> {
         self.conn
             .query_row(
-                "SELECT id, created_at, width, height, source_app, source_title, has_edits, ocr_text IS NOT NULL
+                "SELECT id, created_at, width, height, source_app, source_title, has_edits, ocr_text IS NOT NULL, duration_ms
                  FROM captures WHERE id = ?1",
                 params![id],
                 |r| self.row_to_meta(r),
@@ -161,7 +184,7 @@ impl Library {
         match fts {
             Some(q) => {
                 let mut stmt = self.conn.prepare(
-                    "SELECT c.id, c.created_at, c.width, c.height, c.source_app, c.source_title, c.has_edits, c.ocr_text IS NOT NULL
+                    "SELECT c.id, c.created_at, c.width, c.height, c.source_app, c.source_title, c.has_edits, c.ocr_text IS NOT NULL, c.duration_ms
                      FROM captures_fts f JOIN captures c ON c.id = f.id
                      WHERE captures_fts MATCH ?1
                      ORDER BY c.created_at DESC LIMIT ?2",
@@ -173,7 +196,7 @@ impl Library {
             }
             None => {
                 let mut stmt = self.conn.prepare(
-                    "SELECT id, created_at, width, height, source_app, source_title, has_edits, ocr_text IS NOT NULL
+                    "SELECT id, created_at, width, height, source_app, source_title, has_edits, ocr_text IS NOT NULL, duration_ms
                      FROM captures ORDER BY created_at DESC LIMIT ?1",
                 )?;
                 let rows = stmt.query_map(params![limit], |r| self.row_to_meta(r))?;
@@ -208,6 +231,7 @@ impl Library {
             self.edited_path(id),
             self.annotations_path(id),
             self.thumb_path(id),
+            self.video_path(id),
         ] {
             let _ = fs::remove_file(p);
         }
@@ -222,7 +246,11 @@ impl Library {
         } else {
             self.original_path(&id)
         };
+        let duration_ms: i64 = r.get(8)?;
+        let video_path = (duration_ms > 0).then(|| self.video_path(&id).to_string_lossy().into_owned());
         Ok(CaptureMeta {
+            duration_ms,
+            video_path,
             created_at: r.get(1)?,
             width: r.get(2)?,
             height: r.get(3)?,
@@ -275,10 +303,15 @@ mod tests {
                 height: 10,
                 source_app: app,
                 source_title: title,
+                duration_ms: if i == 1 { 5000 } else { 0 },
             })
             .unwrap();
         }
         assert_eq!(lib.list(None, 10).unwrap().len(), 2);
+        let video = lib.get("id1").unwrap().unwrap();
+        assert_eq!(video.duration_ms, 5000);
+        assert!(video.video_path.unwrap().ends_with("id1.mp4"));
+        assert!(lib.get("id0").unwrap().unwrap().video_path.is_none());
         assert_eq!(lib.list(Some("invo"), 10).unwrap()[0].id, "id0");
         assert_eq!(lib.pending_ocr(10).unwrap().len(), 2);
 
