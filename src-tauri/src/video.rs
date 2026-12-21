@@ -405,9 +405,13 @@ pub async fn export_video(
     };
     let app2 = app.clone();
     let id2 = id.clone();
+    let dst2 = dst.clone();
     tauri::async_runtime::spawn_blocking(move || {
         ffmpeg::run(&args, total, |f| {
             let _ = app2.emit("video-progress", (&id2, f));
+        })
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&dst2);
         })
     })
     .await
@@ -418,6 +422,17 @@ pub async fn export_video(
 /// Replaces the video in the library with just the kept parts.
 #[tauri::command]
 pub async fn save_video_edits(app: AppHandle, id: String, segments: Vec<Segment>) -> CmdResult<()> {
+    log::info!("save trims {id}: {segments:?}");
+    let r = save_video_edits_inner(&app, &id, segments).await;
+    match &r {
+        Ok(()) => log::info!("save trims {id}: done"),
+        Err(err) => log::error!("save trims {id} failed: {err}"),
+    }
+    r
+}
+
+async fn save_video_edits_inner(app: &AppHandle, id: &str, segments: Vec<Segment>) -> CmdResult<()> {
+    let (app, id) = (app.clone(), id.to_string());
     let (src, _) = video_file(&app, &id)?;
     let p = ffmpeg::probe(&src)?;
     let segs = clean_segments(segments, p.duration_s)?;
@@ -429,9 +444,13 @@ pub async fn save_video_edits(app: AppHandle, id: String, segments: Vec<Segment>
     let tmp2 = tmp.clone();
     let src2 = src.clone();
     let poster = tauri::async_runtime::spawn_blocking(move || -> CmdResult<image::RgbaImage> {
-        ffmpeg::run(&args, total, |f| {
+        let made = ffmpeg::run(&args, total, |f| {
             let _ = app2.emit("video-progress", (&id2, f));
-        })?;
+        });
+        if let Err(err) = made {
+            let _ = std::fs::remove_file(&tmp2);
+            return Err(format!("the trimmed video couldn't be made ({err})"));
+        }
         replace_file(&tmp2, &src2)?;
         let still = src2.with_extension("poster.jpg");
         ffmpeg::still(&src2, (total / 2.0).min(1.0), &still)?;
@@ -459,7 +478,10 @@ fn replace_file(new: &Path, old: &Path) -> CmdResult<()> {
     for _ in 0..40 {
         match std::fs::rename(new, old) {
             Ok(()) => return Ok(()),
-            Err(err) => last = Some(err),
+            Err(err) => {
+            log::warn!("replace {} failed: {err}", old.display());
+            last = Some(err)
+        }
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }

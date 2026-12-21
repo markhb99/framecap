@@ -145,7 +145,14 @@ pub fn run(args: &[String], total_s: f64, mut progress: impl FnMut(f64)) -> Resu
     }
     let status = child.wait().map_err(|e| e.to_string())?;
     let err = err_thread.join().unwrap_or_default();
-    if status.success() { Ok(()) } else { Err(last_line(&err)) }
+    if status.success() {
+        Ok(())
+    } else {
+        let text = String::from_utf8_lossy(&err);
+        let tail: Vec<&str> = text.lines().rev().take(25).collect();
+        log::error!("ffmpeg failed ({status}): {}\n{}", args.join(" "), tail.into_iter().rev().collect::<Vec<_>>().join("\n"));
+        Err(last_line(&err))
+    }
 }
 
 /// Facts about a video file, read from FFmpeg's description of it.
@@ -155,6 +162,8 @@ pub struct Probe {
     pub width: u32,
     pub height: u32,
     pub has_audio: bool,
+    /// Frames a second of the video stream (30 if FFmpeg didn't say).
+    pub fps: f64,
 }
 
 pub fn probe(path: &Path) -> Result<Probe, String> {
@@ -173,15 +182,21 @@ pub fn parse_probe(text: &str) -> Option<Probe> {
             let (a, b) = tok.split_once('x')?;
             Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))
         })?;
-    Some(Probe { duration_s, width, height, has_audio: text.contains("Audio:") })
+    let rate = |unit: &str| {
+        video.split(',').find_map(|part| part.trim().strip_suffix(unit)?.trim().parse::<f64>().ok()).filter(|f| *f > 0.5 && *f <= 240.0)
+    };
+    let fps = rate(" fps").or_else(|| rate(" tbr")).unwrap_or(30.0);
+    Some(Probe { duration_s, width, height, has_audio: text.contains("Audio:"), fps })
 }
 
 /// A part of a video to keep, in seconds.
 pub type Segment = (f64, f64);
 
 /// The filter that joins the kept parts of a video, ending in `[v]` (and
-/// `[a]` with audio).
-pub fn join_filter(segments: &[Segment], audio: bool) -> String {
+/// `[a]` with audio). With `fps`, the joined video gets a steady frame rate
+/// again: concat leaves it without one, and encoders such as Media
+/// Foundation's H.264 refuse to start without it.
+pub fn join_filter(segments: &[Segment], audio: bool, fps: Option<f64>) -> String {
     let mut f = String::new();
     let mut inputs = String::new();
     for (i, (a, b)) in segments.iter().enumerate() {
@@ -193,10 +208,14 @@ pub fn join_filter(segments: &[Segment], audio: bool) -> String {
         }
     }
     let n = segments.len();
+    let vout = if fps.is_some() { "[vc]" } else { "[v]" };
     if audio {
-        f += &format!("{inputs}concat=n={n}:v=1:a=1[v][a]");
+        f += &format!("{inputs}concat=n={n}:v=1:a=1{vout}[a]");
     } else {
-        f += &format!("{inputs}concat=n={n}:v=1:a=0[v]");
+        f += &format!("{inputs}concat=n={n}:v=1:a=0{vout}");
+    }
+    if let Some(fps) = fps {
+        f += &format!(";[vc]fps={fps:.3}[v]");
     }
     f
 }
@@ -205,12 +224,12 @@ pub fn join_filter(segments: &[Segment], audio: bool) -> String {
 pub fn mp4_args(src: &Path, dst: &Path, segments: &[Segment], p: Probe) -> Result<Vec<String>, String> {
     let codec = video_codec()?;
     let mut a: Vec<String> = vec!["-y".into(), "-i".into(), src.to_string_lossy().into()];
-    a.extend(["-filter_complex".to_string(), join_filter(segments, p.has_audio), "-map".into(), "[v]".into()]);
+    a.extend(["-filter_complex".to_string(), join_filter(segments, p.has_audio, Some(p.fps)), "-map".into(), "[v]".into()]);
     if p.has_audio {
         a.extend(["-map", "[a]", "-c:a"].map(String::from));
         a.extend([audio_codec().to_string(), "-b:a".into(), "160k".into()]);
     }
-    a.extend(codec.args(p.width, p.height, 30));
+    a.extend(codec.args(p.width, p.height, p.fps.round().clamp(1.0, 240.0) as u32));
     a.extend(["-movflags", "+faststart"].map(String::from));
     a.push(dst.to_string_lossy().into());
     Ok(a)
@@ -219,7 +238,7 @@ pub fn mp4_args(src: &Path, dst: &Path, segments: &[Segment], p: Probe) -> Resul
 /// Arguments that turn the kept parts of `src` into an animated GIF with a
 /// palette made for this clip, so screen colours stay true.
 pub fn gif_args(src: &Path, dst: &Path, segments: &[Segment], width: u32, fps: u32) -> Vec<String> {
-    let mut f = join_filter(segments, false);
+    let mut f = join_filter(segments, false, None);
     f += &format!(
         ";[v]fps={fps},scale={width}:-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[g]"
     );
@@ -280,16 +299,17 @@ mod tests {
         let p = parse_probe(text).unwrap();
         assert_eq!((p.width, p.height, p.has_audio), (1920, 1080, true));
         assert!((p.duration_s - 62.5).abs() < 1e-9);
+        assert!((p.fps - 30.0).abs() < 1e-9);
         let silent = text.lines().take(3).collect::<Vec<_>>().join("\n");
         assert!(!parse_probe(&silent).unwrap().has_audio);
     }
 
     #[test]
     fn joins_kept_parts() {
-        let f = join_filter(&[(0.0, 1.5), (3.0, 4.0)], true);
+        let f = join_filter(&[(0.0, 1.5), (3.0, 4.0)], true, Some(30.0));
         assert!(f.contains("[0:v]trim=start=0.000:end=1.500,setpts=PTS-STARTPTS[v0]"));
-        assert!(f.ends_with("[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]"));
-        assert!(join_filter(&[(0.0, 1.0)], false).ends_with("[v0]concat=n=1:v=1:a=0[v]"));
+        assert!(f.ends_with("[v0][a0][v1][a1]concat=n=2:v=1:a=1[vc][a];[vc]fps=30.000[v]"));
+        assert!(join_filter(&[(0.0, 1.0)], false, None).ends_with("[v0]concat=n=1:v=1:a=0[v]"));
     }
 
     /// Runs the real edits on a short clip with sound, when FFmpeg is here.
@@ -321,6 +341,15 @@ mod tests {
         let c = probe(&cut).unwrap();
         assert!((c.duration_s - 3.0).abs() < 0.2 && c.has_audio, "{c:?}");
         assert!(last > 0.5, "progress {last}");
+
+        // The joined video must keep a frame rate: Media Foundation's H.264
+        // encoder (and mpeg4, used here to check it) refuse to start without.
+        let strict = dir.join("strict.mp4");
+        let mut args = vec!["-y".to_string(), "-i".into(), src.to_string_lossy().into(), "-filter_complex".into(), join_filter(&segs, false, Some(p.fps))];
+        args.extend(["-map", "[v]", "-c:v", "mpeg4"].map(String::from));
+        args.push(strict.to_string_lossy().into());
+        run(&args, 3.0, |_| {}).unwrap();
+        assert!((probe(&strict).unwrap().fps - 30.0).abs() < 0.5);
 
         let gif = dir.join("clip.gif");
         run(&gif_args(&src, &gif, &segs, 200, 12), 3.0, |_| {}).unwrap();
