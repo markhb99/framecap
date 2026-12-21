@@ -151,7 +151,15 @@ select {
   pointer-events: none;
   transition: opacity 0.16s, transform 0.16s;
 }
-#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+#toast .toast-action { height: 26px; margin-left: 6px; padding: 0 10px; background: rgba(255,255,255,0.14); border: 0; color: #fff; font-weight: 600; box-shadow: none; }
+#toast .toast-action:hover { background: rgba(255,255,255,0.24); }
+.ctx-menu { position: fixed; z-index: 80; min-width: 190px; padding: 5px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-lg); }
+.ctx-menu button { width: 100%; justify-content: flex-start; height: 30px; border: 0; box-shadow: none; background: transparent; gap: 9px; }
+.ctx-menu button:hover { background: var(--accent-soft); color: var(--accent); }
+.ctx-menu button.danger:hover { background: rgba(220, 38, 38, 0.1); color: var(--danger); }
+.ctx-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
+.ctx-menu kbd { margin-left: auto; }
 #toast .ic { color: #4ade80; }
 
 ::-webkit-scrollbar { width: 12px; height: 12px; }

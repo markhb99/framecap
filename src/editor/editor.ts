@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { ask, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api, canvasToPng, hydrateIcons, toast } from "../ipc.ts";
 import { icon } from "../icons.ts";
 import {
@@ -896,7 +896,7 @@ function framePreview() {
 const SHEET: [string, [string, string][]][] = [
   ["Tools", TOOLS.map((t) => [t.label, t.key] as [string, string])],
   ["Edit", [["Undo", "Ctrl+Z"], ["Redo", "Ctrl+Shift+Z"], ["Duplicate", "Ctrl+D"], ["Delete mark", "Delete"], ["Nudge", "Arrow keys"], ["Nudge further", "Shift+Arrows"], ["Straight lines, squares", "Hold Shift"], ["Finish text", "Ctrl+Enter"]]],
-  ["View and export", [["Zoom in / out", "Ctrl+= / Ctrl+−"], ["Fit to window", "Ctrl+0"], ["Actual size", "Ctrl+1"], ["Copy image", "Ctrl+C"], ["Save as", "Ctrl+S"], ["This list", "?"]]],
+  ["View and export", [["Zoom in / out", "Ctrl+= / Ctrl+−"], ["Fit to window", "Ctrl+0"], ["Actual size", "Ctrl+1"], ["Copy image", "Ctrl+C"], ["Save as", "Ctrl+S"], ["New capture", "Ctrl+N"], ["This list", "?"]]],
 ];
 function openSheet() {
   const body = $("sheet-body");
@@ -925,6 +925,27 @@ $("sheet").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) $("sheet").hidden = true;
 });
 
+async function newCapture() {
+  finishTextEdit();
+  if (saveTimer !== undefined) await saveNow();
+  await saving;
+  await api.startCapture("region");
+}
+$("new-capture").addEventListener("click", () => void newCapture());
+
+$("delete-capture").addEventListener("click", async () => {
+  const yes = await ask("Delete this capture? This can't be undone.", {
+    title: "Delete capture",
+    kind: "warning",
+    okLabel: "Delete",
+    cancelLabel: "Keep",
+  });
+  if (!yes) return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  await api.deleteCapture(id); // also closes this window
+});
+
 document.getElementById("clear-crop")!.addEventListener("click", () => {
   doc = { ...doc, crop: null };
   history.push(doc);
@@ -943,6 +964,9 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     if (e.shiftKey) redo();
     else undo();
+  } else if (mod && key === "n") {
+    e.preventDefault();
+    void newCapture();
   } else if (mod && key === "d") {
     e.preventDefault();
     duplicateSelected();

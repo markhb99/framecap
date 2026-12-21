@@ -10,7 +10,18 @@ const sizeEl = document.getElementById("size") as HTMLDivElement;
 const hint = document.getElementById("hint") as HTMLDivElement;
 const ctx = shade.getContext("2d")!;
 
+// Windows arrive in image pixels; `windows` holds them in CSS pixels for
+// drawing, and `pxRects` keeps the exact pixels for capturing.
 let windows: WindowHit[] = [];
+let pxRects: R[] = [];
+const sx = () => img.naturalWidth / innerWidth || 1;
+const sy = () => img.naturalHeight / innerHeight || 1;
+function toPx(r: R): R {
+  return { x: r.x * sx(), y: r.y * sy(), w: r.w * sx(), h: r.h * sy() };
+}
+function toCss(r: R): R {
+  return { x: r.x / sx(), y: r.y / sy(), w: r.w / sx(), h: r.h / sy() };
+}
 let hovered: WindowHit | null = null;
 let dragStart: { x: number; y: number } | null = null;
 let selection: R | null = null;
@@ -106,9 +117,9 @@ function draw() {
     ctx.strokeStyle = selection ? "#ffffff" : "#2f7df6";
     ctx.lineWidth = selection ? 1.5 : 3;
     ctx.strokeRect(hole.x + 0.5, hole.y + 0.5, hole.w - 1, hole.h - 1);
-    const scale = img.naturalWidth / innerWidth || 1;
+    const px = selection ? toPx(hole) : pxRects[windows.indexOf(hovered!)] ?? toPx(hole);
     sizeEl.hidden = false;
-    sizeEl.textContent = `${Math.round(hole.w * scale)} × ${Math.round(hole.h * scale)}`;
+    sizeEl.textContent = `${Math.round(px.w)} × ${Math.round(px.h)}`;
     const above = hole.y > 30;
     sizeEl.style.left = `${Math.max(4, hole.x)}px`;
     sizeEl.style.top = `${above ? hole.y - 26 : hole.y + 6}px`;
@@ -125,6 +136,7 @@ function windowAt(x: number, y: number): WindowHit | null {
   return windows.find((w) => x >= w.rect.x && x <= w.rect.x + w.rect.w && y >= w.rect.y && y <= w.rect.y + w.rect.h) ?? null;
 }
 
+/** `rect` is in image pixels; null captures the whole screen. */
 async function finish(rect: R | null) {
   if (done) return;
   done = true;
@@ -172,11 +184,12 @@ addEventListener("pointerup", (e) => {
   const moved = Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) > 4;
   dragStart = null;
   if (moved && selection && selection.w >= 2 && selection.h >= 2) {
-    void finish(selection);
+    const p = toPx(selection);
+    void finish({ x: Math.round(p.x), y: Math.round(p.y), w: Math.round(p.w), h: Math.round(p.h) });
   } else {
-    // A click takes the window under the cursor, or the whole screen.
+    // A click takes exactly the window under the cursor, or the whole screen.
     const w = windowAt(e.clientX, e.clientY);
-    void finish(w ? w.rect : null);
+    void finish(w ? pxRects[windows.indexOf(w)] : null);
   }
 });
 
@@ -185,14 +198,18 @@ addEventListener("keydown", (e) => {
   if (e.key === "Enter") void finish(null);
 });
 addEventListener("contextmenu", (e) => e.preventDefault());
-addEventListener("resize", resize);
+addEventListener("resize", () => {
+  windows = windows.map((w, i) => ({ ...w, rect: toCss(pxRects[i]) }));
+  resize();
+});
 
 async function start() {
   try {
     const data = await api.getOverlay(token);
-    windows = data.windows;
     img.src = fileUrl(data.imagePath);
     await img.decode().catch(() => undefined);
+    pxRects = data.windows.map((w) => w.rect);
+    windows = data.windows.map((w) => ({ ...w, rect: toCss(w.rect) }));
     resize();
     const win = getCurrentWindow();
     await win.show();

@@ -111,14 +111,22 @@ function card(c: CaptureMeta): HTMLElement {
   actions.append(
     mk("open", "Open in editor", () => void api.openCapture(c.id)),
     mk("copy", "Copy", () => void copyCapture(c.id)),
-    mk("trash", "Delete", () => void api.deleteCapture(c.id), "danger"),
+    mk("trash", "Delete", () => deleteWithUndo(c.id), "danger"),
   );
 
   el.append(thumb, meta, actions);
   el.addEventListener("click", () => void api.openCapture(c.id));
+  el.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    showMenu(e.clientX, e.clientY, c);
+  });
   el.addEventListener("keydown", (e) => {
     if (e.key === "Enter") void api.openCapture(c.id);
-    if (e.key === "Delete") void api.deleteCapture(c.id);
+    if (e.key === "Delete" || e.key === "Backspace") {
+      const next = (el.nextElementSibling ?? el.previousElementSibling) as HTMLElement | null;
+      deleteWithUndo(c.id);
+      next?.focus();
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") void copyCapture(c.id);
   });
   return el;
@@ -133,13 +141,92 @@ async function copyCapture(id: string) {
   }
 }
 
+// ---------------------------------------------------------------- delete with undo
+
+const pendingDeletes = new Map<string, number>();
+
+/** Hides the capture at once and deletes it for good after a few seconds,
+ * unless the person clicks Undo. */
+function deleteWithUndo(id: string) {
+  if (pendingDeletes.has(id)) return;
+  const timer = window.setTimeout(() => {
+    pendingDeletes.delete(id);
+    void api.deleteCapture(id);
+  }, 6000);
+  pendingDeletes.set(id, timer);
+  void render();
+  toast("Capture deleted", true, {
+    label: "Undo",
+    run: () => {
+      clearTimeout(pendingDeletes.get(id));
+      pendingDeletes.delete(id);
+      void render();
+    },
+  }, 6000);
+}
+// Finish any pending deletes if the window goes away.
+addEventListener("beforeunload", () => {
+  for (const [id, t] of pendingDeletes) {
+    clearTimeout(t);
+    void api.deleteCapture(id);
+  }
+});
+
+// ---------------------------------------------------------------- context menu
+
+let menuEl: HTMLDivElement | null = null;
+function closeMenu() {
+  menuEl?.remove();
+  menuEl = null;
+}
+function showMenu(x: number, y: number, c: CaptureMeta) {
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "ctx-menu";
+  m.setAttribute("role", "menu");
+  const item = (ic: string, label: string, run: () => void, key = "", cls = "") => {
+    const b = document.createElement("button");
+    b.setAttribute("role", "menuitem");
+    b.innerHTML = icon(ic, 16);
+    const span = document.createElement("span");
+    span.textContent = label;
+    b.append(span);
+    if (key) {
+      const k = document.createElement("kbd");
+      k.textContent = key;
+      b.append(k);
+    }
+    if (cls) b.className = cls;
+    b.addEventListener("click", () => {
+      closeMenu();
+      run();
+    });
+    m.append(b);
+  };
+  item("open", "Open in editor", () => void api.openCapture(c.id), "Enter");
+  item("copy", "Copy image", () => void copyCapture(c.id), prettyShortcut("CommandOrControl+C"));
+  m.append(document.createElement("hr"));
+  item("trash", "Delete", () => deleteWithUndo(c.id), "Del", "danger");
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.min(x, innerWidth - r.width - 8)}px`;
+  m.style.top = `${Math.min(y, innerHeight - r.height - 8)}px`;
+  menuEl = m;
+  (m.querySelector("button") as HTMLButtonElement).focus();
+}
+addEventListener("click", closeMenu);
+addEventListener("blur", closeMenu);
+addEventListener("scroll", closeMenu, true);
+
 // ---------------------------------------------------------------- render
 
 let renderSeq = 0;
 async function render() {
   const seq = ++renderSeq;
-  const [all, found] = await Promise.all([api.listCaptures(), query ? api.listCaptures(query) : null]);
+  const [allRaw, foundRaw] = await Promise.all([api.listCaptures(), query ? api.listCaptures(query) : null]);
   if (seq !== renderSeq) return;
+  const all = allRaw.filter((c) => !pendingDeletes.has(c.id));
+  const found = foundRaw?.filter((c) => !pendingDeletes.has(c.id)) ?? null;
 
   for (const v of ["all", "today", "week", "edited"] as View[]) {
     const n = all.filter((c) => inView(c, v)).length;
@@ -248,7 +335,8 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     capture("region");
   } else if (e.key === "Escape") {
-    if (!$("settings-backdrop").hidden) closeSettings();
+    if (menuEl) closeMenu();
+    else if (!$("settings-backdrop").hidden) closeSettings();
     else if (document.activeElement === search && search.value) {
       search.value = "";
       query = "";

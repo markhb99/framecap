@@ -292,10 +292,11 @@ fn cancel_region(app: AppHandle, token: String) {
 /// `rect` is empty), saves it to the library and opens the editor.
 #[tauri::command]
 async fn finish_region(app: AppHandle, token: String, rect: Option<Rect>) -> CmdResult<String> {
+    // `rect` is in image pixels; none means the whole screen.
     let frozen = discard_frozen(&app, &token).ok_or("This capture has expired")?;
-    let (w, h) = (frozen.logical.w, frozen.logical.h);
+    let (w, h) = (frozen.image.width() as f64, frozen.image.height() as f64);
     let rect = rect.unwrap_or(Rect { x: 0.0, y: 0.0, w, h });
-    let img = capture::crop_css(&frozen.image, w, h, rect).ok_or("The selected area is empty")?;
+    let img = capture::crop_px(&frozen.image, rect).ok_or("The selected area is empty")?;
     // Credit the front-most window under the centre of the selection.
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     let source = frozen.windows.iter().find(|wh| {
@@ -317,8 +318,14 @@ async fn start_capture(
     mode: String,
     delay: Option<u32>,
 ) -> CmdResult<()> {
-    let _ = window.hide();
-    std::thread::sleep(Duration::from_millis(250));
+    // The library hides to the tray; an editor is minimised so it's still
+    // there if the person cancels.
+    if window.label().starts_with("editor-") {
+        let _ = window.minimize();
+    } else {
+        let _ = window.hide();
+    }
+    std::thread::sleep(Duration::from_millis(300));
     begin_capture(&app, if mode == "fullscreen" { Mode::FullScreen } else { Mode::Region }, delay);
     Ok(())
 }

@@ -4,7 +4,7 @@ use image::{imageops, RgbaImage};
 use serde::{Deserialize, Serialize};
 use xcap::{Monitor, Window};
 
-/// A rectangle in the overlay's CSS pixels (logical points).
+/// A rectangle (image pixels unless stated otherwise).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct Rect {
     pub x: f64,
@@ -27,7 +27,7 @@ pub struct FrozenScreen {
     /// The monitor's position and size in Tauri's logical coordinates, used
     /// to place the overlay window exactly over it.
     pub logical: Rect,
-    /// Visible windows on this monitor, front to back, in overlay CSS pixels.
+    /// Visible windows on this monitor, front to back, in image pixels.
     pub windows: Vec<WindowHit>,
 }
 
@@ -82,10 +82,13 @@ pub fn freeze_monitor_at(
     let image = monitor.capture_image().map_err(err)?;
     let mx = monitor.x().unwrap_or(0) as f64;
     let my = monitor.y().unwrap_or(0) as f64;
-    let to_css = |v: f64, origin: f64| match units {
-        Units::Logical => v - origin,
-        Units::Physical => (v - origin) / scale,
-    };
+    // Windows are reported in the same units as their monitor, so one ratio
+    // maps them exactly onto the captured pixels on every platform and DPI.
+    let mon_w = monitor.width().unwrap_or(image.width()).max(1) as f64;
+    let mon_h = monitor.height().unwrap_or(image.height()).max(1) as f64;
+    let rx = image.width() as f64 / mon_w;
+    let ry = image.height() as f64 / mon_h;
+    let _ = units;
 
     let logical = Rect {
         x: tx / scale,
@@ -110,13 +113,13 @@ pub fn freeze_monitor_at(
             if is_system_surface(&app, &title) {
                 continue;
             }
-            let x = to_css(w.x().unwrap_or(0) as f64, mx);
-            let y = to_css(w.y().unwrap_or(0) as f64, my);
-            let (w_css, h_css) = match units {
-                Units::Logical => (ww, wh),
-                Units::Physical => (ww / scale, wh / scale),
-            };
-            let rect = clip_rect(Rect { x, y, w: w_css, h: h_css }, logical.w, logical.h);
+            let x = (w.x().unwrap_or(0) as f64 - mx) * rx;
+            let y = (w.y().unwrap_or(0) as f64 - my) * ry;
+            let rect = clip_rect(
+                Rect { x: x.round(), y: y.round(), w: (ww * rx).round(), h: (wh * ry).round() },
+                image.width() as f64,
+                image.height() as f64,
+            );
             if let Some(rect) = rect {
                 windows.push(WindowHit { rect, app, title });
             }
@@ -157,15 +160,13 @@ pub fn clip_rect(r: Rect, max_w: f64, max_h: f64) -> Option<Rect> {
     }
 }
 
-/// Crops the frozen image to a rectangle given in overlay CSS pixels.
-pub fn crop_css(image: &RgbaImage, css_w: f64, css_h: f64, r: Rect) -> Option<RgbaImage> {
-    let r = clip_rect(r, css_w, css_h)?;
-    let sx = image.width() as f64 / css_w;
-    let sy = image.height() as f64 / css_h;
-    let x = (r.x * sx).round() as u32;
-    let y = (r.y * sy).round() as u32;
-    let w = ((r.w * sx).round() as u32).min(image.width().saturating_sub(x));
-    let h = ((r.h * sy).round() as u32).min(image.height().saturating_sub(y));
+/// Crops the frozen image to a rectangle in image pixels.
+pub fn crop_px(image: &RgbaImage, r: Rect) -> Option<RgbaImage> {
+    let r = clip_rect(r, image.width() as f64, image.height() as f64)?;
+    let x = r.x.round() as u32;
+    let y = r.y.round() as u32;
+    let w = (r.w.round() as u32).min(image.width().saturating_sub(x));
+    let h = (r.h.round() as u32).min(image.height().saturating_sub(y));
     if w == 0 || h == 0 {
         return None;
     }
@@ -198,13 +199,13 @@ mod tests {
     }
 
     #[test]
-    fn crop_scales_css_to_pixels() {
-        // A 2x (retina) screen: 200x100 pixels shown as 100x50 CSS pixels.
+    fn crop_uses_exact_pixels() {
         let mut img = RgbaImage::new(200, 100);
         img.put_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-        let out = crop_css(&img, 100.0, 50.0, Rect { x: 10.0, y: 10.0, w: 20.0, h: 10.0 }).unwrap();
+        let out = crop_px(&img, Rect { x: 20.0, y: 20.0, w: 40.0, h: 20.0 }).unwrap();
         assert_eq!(out.dimensions(), (40, 20));
         assert_eq!(out.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        assert_eq!(crop_px(&img, Rect { x: 190.0, y: 90.0, w: 40.0, h: 40.0 }).unwrap().dimensions(), (10, 10));
     }
 
     #[test]

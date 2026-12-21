@@ -11,6 +11,10 @@
   <body class="editor">
     <header class="etop">
       <div class="cluster">
+        <button id="new-capture" class="new-capture" data-tip="Capture again (Ctrl+N)"><span data-icon="area"></span>New capture</button>
+      </div>
+      <div class="divider"></div>
+      <div class="cluster">
         <button id="undo" class="ghost icon-only" data-tip="Undo (Ctrl+Z)" aria-label="Undo"><span data-icon="undo"></span></button>
         <button id="redo" class="ghost icon-only" data-tip="Redo (Ctrl+Shift+Z)" aria-label="Redo"><span data-icon="redo"></span></button>
       </div>
@@ -23,6 +27,7 @@
       <div class="doc-title" id="doc-title"></div>
       <div class="cluster">
         <span class="save-state muted" id="save-state"></span>
+        <button id="delete-capture" class="ghost icon-only danger-text" data-tip="Delete this capture" aria-label="Delete this capture"><span data-icon="trash"></span></button>
         <button id="shortcuts" class="ghost icon-only" data-tip="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><span data-icon="keyboard"></span></button>
         <button id="saveas" data-tip="Save as a PNG or JPEG file (Ctrl+S)"><span data-icon="save"></span>Save as…</button>
         <button id="copy" class="primary" data-tip="Copy the finished image (Ctrl+C)"><span data-icon="copy"></span>Copy</button>
