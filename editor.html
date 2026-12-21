@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Framecap Editor</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/editor/editor.css" />
+    <script type="module" src="/src/editor/editor.ts"></script>
+  </head>
+  <body class="editor">
+    <header class="toolbar">
+      <div class="group" id="tools" role="toolbar" aria-label="Tools"></div>
+      <div class="spacer"></div>
+      <div class="group">
+        <button id="undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+        <button id="redo" class="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
+      </div>
+      <div class="group">
+        <button id="copy" class="primary" title="Copy to clipboard (Ctrl+C)">Copy</button>
+        <button id="saveas" title="Save as a file (Ctrl+S)">Save as…</button>
+      </div>
+    </header>
+    <div class="props" id="props">
+      <div class="group" id="colors" aria-label="Colour"></div>
+      <div class="group" id="widths" aria-label="Thickness"></div>
+      <div class="group" id="crop-actions" hidden>
+        <span class="muted">Drag over the image to crop.</span>
+        <button id="clear-crop">Remove crop</button>
+      </div>
+      <div class="spacer"></div>
+      <span class="muted" id="status"></span>
+    </div>
+    <main id="stage">
+      <canvas id="canvas"></canvas>
+      <textarea id="text-input" spellcheck="false" hidden></textarea>
+    </main>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Framecap</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/library.css" />
+    <script type="module" src="/src/library.ts"></script>
+  </head>
+  <body class="library">
+    <header class="top">
+      <div class="brand">Framecap</div>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="search" type="search" placeholder="Search text in screenshots, apps and window titles" autocomplete="off" />
+      </label>
+      <button id="capture-region" class="primary">Capture area</button>
+      <button id="capture-full">Full screen</button>
+    </header>
+    <p class="hint muted" id="hint"></p>
+    <main id="grid" aria-live="polite"></main>
+    <section id="empty" hidden>
+      <h2>No captures yet</h2>
+      <p class="muted" id="empty-text"></p>
+    </section>
+    <footer class="muted" id="ocr-status"></footer>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

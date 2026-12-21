@@ -1,0 +1,67 @@
+body.library { min-height: 100vh; }
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.brand { font-weight: 700; font-size: 16px; margin-right: 8px; }
+.search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.search svg { width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 2; }
+.search input { flex: 1; border: 0; background: transparent; color: inherit; font: inherit; padding: 8px 0; outline: none; }
+.hint { margin: 10px 18px 0; font-size: 13px; }
+#grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+  padding: 14px 18px 40px;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  padding: 0;
+}
+.card:hover { border-color: var(--accent); }
+.card .thumb {
+  aspect-ratio: 16 / 10;
+  background: var(--hover);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.card img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.card .meta { padding: 8px 10px; font-size: 12px; }
+.card .title { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: none;
+  gap: 4px;
+}
+.card:hover .actions, .card:focus-within .actions { display: flex; }
+.card .actions button { padding: 3px 8px; font-size: 12px; background: rgba(20, 20, 24, 0.8); color: #fff; border: 0; }
+.card .actions button.danger:hover { background: var(--danger); }
+#empty { text-align: center; padding: 80px 20px; }
+footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 6px 18px; font-size: 12px; background: var(--bg); }

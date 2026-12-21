@@ -1,0 +1,75 @@
+# Framecap
+
+A fast, private screenshot tool for Windows and Mac. Capture an area, a window
+or the whole screen, mark it up, and find any capture later by the text in it.
+
+Working name; easy to change in `src-tauri/tauri.conf.json`.
+
+## What it does today
+
+- **Capture anywhere with a hotkey.** `Ctrl+Shift+1` (`⌘⇧1` on Mac) freezes the
+  screen: drag to select an area, click a window to take just that window, or
+  press Enter for the whole screen. `Ctrl+Shift+2` (`⌘⇧2`) takes the whole
+  screen at once. Both are also in the tray/menu-bar icon.
+- **Editor** with arrow, line, box, ellipse, highlighter, blur (pixelate),
+  text, numbered steps and crop. Everything stays re-editable: the original
+  capture is never changed. Undo/redo, Shift to keep lines straight and boxes
+  square, arrow keys to nudge. Tool shortcuts: V A L R E H B T N C.
+- **Copy** (`Ctrl/⌘+C`) puts the finished image on the clipboard; **Save as**
+  (`Ctrl/⌘+S`) writes PNG or JPEG.
+- **Library** of every capture, newest first, with edits saved automatically.
+- **Search by text in the image.** Each capture is read with OCR on your
+  computer (no internet, nothing uploaded), so typing "invoice declined" finds
+  the screenshot with those words. App names and window titles are searchable too.
+
+## Install a test build
+
+Every push to `main` builds installers in GitHub Actions. Open the latest
+**Build** run, scroll to **Artifacts**, and download `Framecap-windows` or
+`Framecap-macos`.
+
+The builds are not code-signed yet, so:
+
+- **Windows:** SmartScreen may warn. Click *More info*, then *Run anyway*.
+- **Mac:** open the `.dmg`, drag Framecap to Applications, then right-click the
+  app and choose *Open* the first time. macOS will ask for **Screen Recording**
+  permission (System Settings › Privacy & Security); allow it and reopen Framecap.
+
+## Develop
+
+Needs Node 22+ and Rust (stable). On Linux, also the
+[Tauri system libraries](https://tauri.app/start/prerequisites/).
+
+```sh
+npm install
+npm run tauri dev      # run the app with live reload
+npm test               # editor logic tests
+cd src-tauri && cargo test
+npm run tauri build    # installers for the current OS
+```
+
+## How it's built
+
+- **Tauri 2**: a Rust core with a web UI, one codebase for Windows and Mac,
+  much smaller and lighter than Electron.
+- **Capture**: [`xcap`](https://github.com/nashaofu/xcap) for screens and
+  windows (Windows Graphics/GDI, macOS CoreGraphics).
+- **Library**: SQLite with FTS5 full-text search, files in the app's data folder.
+- **OCR**: Tesseract (WebAssembly) with bundled English data, fully offline.
+- **Editor**: a canvas editor in TypeScript; annotations are stored as JSON
+  next to the original image.
+
+| Path | What |
+|---|---|
+| `src-tauri/src/lib.rs` | App setup, hotkeys, tray, commands |
+| `src-tauri/src/capture.rs` | Screen/window capture and cropping |
+| `src-tauri/src/library.rs` | Capture database and search |
+| `src/overlay.ts` | Area/window selection screen |
+| `src/editor/` | Markup editor |
+| `src/library.ts`, `src/ocr.ts` | Library window and text recognition |
+
+## Next up
+
+Scrolling capture, screen video and GIF recording, automatic redaction of
+emails/card numbers/keys, step-by-step guides exported to Markdown/HTML/PDF,
+and code signing.
