@@ -30,6 +30,7 @@
         <span class="save-state muted" id="save-state"></span>
         <button id="delete-capture" class="ghost icon-only danger-text" data-tip="Delete this capture" aria-label="Delete this capture"><span data-icon="trash"></span></button>
         <button id="shortcuts" class="ghost icon-only" data-tip="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><span data-icon="keyboard"></span></button>
+        <button id="copy-table-top" data-tip="Copy a table in this picture as rows and columns, then paste it into Excel"><span data-icon="table"></span>Copy as table</button>
         <button id="saveas" data-tip="Save as a PNG or JPEG file (Ctrl+S)"><span data-icon="save"></span>Save as…</button>
         <button id="copy" class="primary" data-tip="Copy the finished image (Ctrl+C)"><span data-icon="copy"></span>Copy</button>
       </div>
@@ -120,6 +121,13 @@
           </div>
         </section>
 
+        <section>
+          <h3>Text in this capture</h3>
+          <p class="muted small">Read every word in the image and copy it. A table copies as rows and columns, ready to paste into Excel.</p>
+          <button id="copy-text" class="full"><span data-icon="text_search"></span>Copy all text</button>
+          <button id="copy-table" class="full"><span data-icon="table"></span>Copy as table</button>
+        </section>
+
         <section class="smart">
           <h3><span data-icon="shield"></span>Smart Redact</h3>
           <p class="muted small">Find emails, phone and card numbers, IP addresses, keys and faces, and hide them in one click.</p>
@@ -133,12 +141,6 @@
           <button id="simplify" class="full"><span data-icon="simplify"></span>Simplify text</button>
         </section>
 
-        <section>
-          <h3>Text in this capture</h3>
-          <p class="muted small">Read every word in the image and copy it. A table copies as rows and columns, ready to paste into Excel.</p>
-          <button id="copy-text" class="full"><span data-icon="text_search"></span>Copy all text</button>
-          <button id="copy-table" class="full"><span data-icon="table"></span>Copy as table</button>
-        </section>
 
         <section class="smart">
           <h3><span data-icon="translate"></span>Translate</h3>

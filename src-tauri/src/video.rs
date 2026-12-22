@@ -338,7 +338,7 @@ fn video_file(app: &AppHandle, id: &str) -> CmdResult<(PathBuf, crate::library::
 pub async fn video_info(app: AppHandle, id: String) -> CmdResult<VideoInfo> {
     let (path, meta) = video_file(&app, &id)?;
     let p = ffmpeg::probe(&path)?;
-    let title = [meta.source_title.as_str(), meta.source_app.as_str()].into_iter().find(|s| !s.is_empty()).unwrap_or("Screen recording").to_string();
+    let title = video_title(&meta);
     Ok(VideoInfo {
         id,
         path: path.to_string_lossy().into(),
@@ -457,6 +457,109 @@ pub async fn export_video(
     }
     r??;
     Ok(())
+}
+
+fn video_title(meta: &crate::library::CaptureMeta) -> String {
+    [meta.source_title.as_str(), meta.source_app.as_str()].into_iter().find(|s| !s.is_empty()).unwrap_or("Screen recording").to_string()
+}
+
+fn clock(s: f64) -> String {
+    let t = s.max(0.0).round() as u64;
+    format!("{}:{:02}", t / 60, t % 60)
+}
+
+/// Saves the frame at `at` seconds as a new screenshot and opens it in the
+/// editor.
+#[tauri::command]
+pub async fn save_video_frame(app: AppHandle, id: String, at: f64) -> CmdResult<String> {
+    let (src, meta) = video_file(&app, &id)?;
+    let src2 = src.clone();
+    let img = tauri::async_runtime::spawn_blocking(move || {
+        let p = ffmpeg::probe(&src2)?;
+        ffmpeg::frame_rgba(&src2, at.clamp(0.0, (p.duration_s - 0.05).max(0.0)), p)
+    })
+    .await
+    .map_err(e)??;
+    let new_id = store_media(&app, &img, &meta.source_app, &format!("Frame at {} · {}", clock(at), video_title(&meta)), None)?;
+    crate::open_editor(&app, &new_id)?;
+    Ok(new_id)
+}
+
+/// Saves the kept parts (or a highlighted part) as a new video in the
+/// library, leaving this one as it is. Returns the new video's id.
+#[tauri::command]
+pub async fn save_video_clip(app: AppHandle, id: String, segments: Vec<Segment>) -> CmdResult<String> {
+    let (src, meta) = video_file(&app, &id)?;
+    let p = ffmpeg::probe(&src)?;
+    let segs = clean_segments(segments, p.duration_s)?;
+    let total: f64 = segs.iter().map(|(a, b)| b - a).sum();
+    let st = app.state::<AppState>();
+    std::fs::create_dir_all(&st.cache_dir).map_err(e)?;
+    let tmp = st.cache_dir.join(format!("clip-{}.mp4", uuid::Uuid::new_v4().simple()));
+    let args = ffmpeg::mp4_args(&src, &tmp, &segs, p, None)?;
+    let (app2, id2, tmp2) = (app.clone(), id.clone(), tmp.clone());
+    let poster = tauri::async_runtime::spawn_blocking(move || -> CmdResult<image::RgbaImage> {
+        if let Err(err) = ffmpeg::run(&args, total, |f| {
+            let _ = app2.emit("video-progress", (&id2, f));
+        }) {
+            let _ = std::fs::remove_file(&tmp2);
+            return Err(format!("the clip couldn't be made ({err})"));
+        }
+        let cp = ffmpeg::probe(&tmp2)?;
+        ffmpeg::frame_rgba(&tmp2, (total / 2.0).min(1.0), cp)
+    })
+    .await
+    .map_err(e)??;
+    let title = format!("Clip · {}", video_title(&meta));
+    let new_id = store_media(&app, &poster, &meta.source_app, &title, Some((&tmp, (total * 1000.0).round() as i64)));
+    if new_id.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    new_id
+}
+
+/// Joins the given videos, in order, into a new video in the library.
+#[tauri::command]
+pub async fn combine_videos(app: AppHandle, ids: Vec<String>) -> CmdResult<String> {
+    if ids.len() < 2 {
+        return Err("Pick at least two videos to combine.".into());
+    }
+    let mut srcs = Vec::new();
+    let mut first_meta = None;
+    for id in &ids {
+        let (path, meta) = video_file(&app, id)?;
+        let p = ffmpeg::probe(&path)?;
+        first_meta.get_or_insert(meta);
+        srcs.push((path, p));
+    }
+    let meta = first_meta.unwrap();
+    let total: f64 = srcs.iter().map(|(_, p)| p.duration_s).sum();
+    let st = app.state::<AppState>();
+    std::fs::create_dir_all(&st.cache_dir).map_err(e)?;
+    let tmp = st.cache_dir.join(format!("combined-{}.mp4", uuid::Uuid::new_v4().simple()));
+    let args = ffmpeg::combine_args(&srcs, &tmp)?;
+    let (app2, tmp2) = (app.clone(), tmp.clone());
+    log::info!("combining {} videos", ids.len());
+    let poster = tauri::async_runtime::spawn_blocking(move || -> CmdResult<image::RgbaImage> {
+        if let Err(err) = ffmpeg::run(&args, total, |f| {
+            let _ = app2.emit("combine-progress", f);
+        }) {
+            let _ = std::fs::remove_file(&tmp2);
+            return Err(format!("the videos couldn't be joined ({err})"));
+        }
+        let cp = ffmpeg::probe(&tmp2)?;
+        ffmpeg::frame_rgba(&tmp2, 0.5f64.min(total / 2.0), cp)
+    })
+    .await
+    .map_err(e)??;
+    let title = format!("Combined · {}", video_title(&meta));
+    let new_id = store_media(&app, &poster, &meta.source_app, &title, Some((&tmp, (total * 1000.0).round() as i64)));
+    if new_id.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let new_id = new_id?;
+    crate::open_editor(&app, &new_id)?;
+    Ok(new_id)
 }
 
 /// Replaces the video in the library with just the kept parts.

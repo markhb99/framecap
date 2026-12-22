@@ -60,6 +60,10 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
 - **Your logo on videos**: *Logo* in the video editor. Pick an image once,
   choose the corner, size and how see-through it is. It shows on the video and
   is added to every MP4 and GIF you save (the library copy stays clean).
+- **Save a frame** (`F`) as a screenshot, and **New video** saves the highlighted
+  part (or everything you're keeping) as a new video, leaving the original.
+- **Combine videos**: pick videos in the library, in order, and click *Combine
+  videos*. Different sizes are fitted with black bars.
 - **Animated GIFs**: *GIF…* in the video editor saves the kept parts as a GIF
   at the width and smoothness you choose, with colours tuned to the clip.
 - **Talk over screenshots**: pick captures in the library, then *Talk over
@@ -93,7 +97,7 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
 - **Translate** in the editor: reads the words, translates them on your
   computer and puts the translation in their place, in the same spot and
   colours. Twelve languages; each one downloads once, then works offline.
-- **Copy as table**: copies a table in a screenshot as rows and columns, ready
+- **Copy as table** (top bar of the editor): copies a table in a screenshot as rows and columns, ready
   to paste into Excel or Numbers.
 - **Compare two captures**: pick two in the library and click *Compare*. A new
   capture boxes everything that changed in red.

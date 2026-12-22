@@ -174,6 +174,9 @@ export const api = {
   exportVideo: (id: string, segments: Segment[], path: string, kind: "mp4" | "gif", gifWidth?: number, gifFps?: number, logo?: LogoPixels | null) =>
     invoke<void>("export_video", { id, segments, path, kind, gifWidth: gifWidth ?? null, gifFps: gifFps ?? null, logo: logo ?? null }),
   saveVideoEdits: (id: string, segments: Segment[]) => invoke<void>("save_video_edits", { id, segments }),
+  saveVideoFrame: (id: string, at: number) => invoke<string>("save_video_frame", { id, at }),
+  combineVideos: (ids: string[]) => invoke<string>("combine_videos", { ids }),
+  saveVideoClip: (id: string, segments: Segment[]) => invoke<string>("save_video_clip", { id, segments }),
 };
 
 /** Shows "CommandOrControl+Shift+1" as ⌘⇧1 on a Mac and Ctrl+Shift+1 elsewhere. */

@@ -1109,9 +1109,11 @@ $("copy-text").addEventListener("click", async () => {
   }
 });
 
+$("copy-table-top").addEventListener("click", () => $("copy-table").click());
 $("copy-table").addEventListener("click", async () => {
   const btn = $("copy-table") as HTMLButtonElement;
-  btn.disabled = true;
+  const top = $("copy-table-top") as HTMLButtonElement;
+  btn.disabled = top.disabled = true;
   btn.lastChild!.textContent = "Reading the table…";
   try {
     const table = wordsToTable(await recognizeLines(await originalBlob()));
@@ -1124,7 +1126,7 @@ $("copy-table").addEventListener("click", async () => {
   } catch (err) {
     toast(`Couldn't read the image: ${err}`, false);
   } finally {
-    btn.disabled = false;
+    btn.disabled = top.disabled = false;
     btn.lastChild!.textContent = "Copy as table";
   }
 });

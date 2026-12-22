@@ -171,6 +171,7 @@ function clearPicks() {
   picked = [];
   syncPicks();
 }
+let combining = false;
 function syncPicks() {
   picked = picked.filter((id) => known.has(id) && !pendingDeletes.has(id));
   document.body.classList.toggle("picking", picked.length > 0);
@@ -184,6 +185,29 @@ function syncPicks() {
   $("pickbar").hidden = picked.length === 0;
   $("pick-count").textContent = `${picked.length} picked`;
   $<HTMLButtonElement>("pick-compare").disabled = picked.filter((id) => !known.get(id)?.durationMs).length !== 2;
+  $<HTMLButtonElement>("pick-combine").disabled = combining || picked.filter((id) => known.get(id)?.durationMs).length < 2;
+}
+
+/** Joins the picked videos, in the order they were picked. */
+async function combineVideos() {
+  const ids = picked.filter((id) => known.get(id)?.durationMs);
+  if (ids.length < 2) {
+    toast("Pick two or more videos to combine, in the order they should play.", false);
+    return;
+  }
+  combining = true;
+  syncPicks();
+  toast(`Joining ${ids.length} videos… This can take a little while.`);
+  try {
+    await api.combineVideos(ids);
+    clearPicks();
+    toast("Combined. The new video is in your library and open in the video editor.");
+  } catch (e) {
+    toast(`Couldn't combine them: ${e}`, false);
+  } finally {
+    combining = false;
+    syncPicks();
+  }
 }
 function makeGuide() {
   if (!picked.length) {
@@ -448,6 +472,7 @@ $("pick-guide").addEventListener("click", makeGuide);
 $("pick-clear").addEventListener("click", clearPicks);
 $("pick-video").addEventListener("click", talkOver);
 $("pick-compare").addEventListener("click", () => void compareTwo());
+$("pick-combine").addEventListener("click", () => void combineVideos());
 $("mode-video").addEventListener("click", () => capture("video"));
 $("size-l").addEventListener("click", () => setCardSize(false));
 setCardSize(Boolean(localStorage.getItem("smallCards")));

@@ -45,12 +45,14 @@
         <select id="speed" class="speed" data-tip="Playback speed (this doesn't change the saved video)">
           <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
         </select>
+        <button id="save-frame" class="ghost" data-tip="Save this frame as a screenshot (F)"><span data-icon="screen"></span>Save frame</button>
         <span class="muted small" id="kept"></span>
         <span class="spacer"></span>
         <button id="trim-start" data-tip="Start the video at the playhead (I)"><span data-icon="trim"></span>Start here</button>
         <button id="trim-end" data-tip="End the video at the playhead (O)"><span data-icon="trim"></span>End here</button>
-        <button id="cut" disabled data-tip="Remove the highlighted part (Delete)"><span data-icon="scissors"></span>Cut out selection</button>
-        <button id="keep" disabled data-tip="Keep only the highlighted part"><span data-icon="trim"></span>Keep only selection</button>
+        <button id="cut" disabled data-tip="Remove the highlighted part (Delete)"><span data-icon="scissors"></span>Cut out</button>
+        <button id="keep" disabled data-tip="Keep only the highlighted part"><span data-icon="trim"></span>Keep only</button>
+        <button id="save-clip" data-tip="Save the highlighted part, or everything you're keeping, as a new video. This one stays as it is."><span data-icon="video"></span>New video</button>
         <button id="reset" class="ghost" data-tip="Put back everything you cut">Reset</button>
       </div>
       <div class="tl-wrap" id="tl-wrap">

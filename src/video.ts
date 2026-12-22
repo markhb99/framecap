@@ -81,7 +81,7 @@ function render() {
   ($("apply") as HTMLButtonElement).disabled = !changed || busy;
   const k = total(kept(edits));
   $("kept").textContent = changed ? `Keeping ${short(k)} of ${short(d)}` : "";
-  for (const b of ["save-mp4", "save-gif", "delete-capture", "new-video", "logo-btn"]) ($(b) as HTMLButtonElement).disabled = busy;
+  for (const b of ["save-mp4", "save-gif", "delete-capture", "new-video", "logo-btn", "save-frame", "save-clip"]) ($(b) as HTMLButtonElement).disabled = busy;
   drawPlayhead();
 }
 
@@ -500,6 +500,36 @@ $("apply").addEventListener("click", async () => {
   }
 });
 
+// ---------------------------------------------------------------- frames and clips
+
+async function saveFrame() {
+  if (!info || busy) return;
+  video.pause();
+  try {
+    await api.saveVideoFrame(id, video.currentTime);
+    toast("Saved the frame as a screenshot and opened it in the editor");
+  } catch (e) {
+    toast(`Couldn't save the frame: ${e}`, false);
+  }
+}
+$("save-frame").addEventListener("click", () => void saveFrame());
+
+async function saveClip() {
+  if (!info || busy) return;
+  const segs = selection ? [selection] : kept(edits);
+  setBusy(true, selection ? "Saving the highlighted part as a new video…" : "Saving a new video…");
+  try {
+    const newId = await api.saveVideoClip(id, segs);
+    toast(`Saved a new ${short(total(segs))} video to your library`);
+    await api.openCapture(newId);
+  } catch (e) {
+    toast(`Couldn't save the new video: ${e}`, false);
+  } finally {
+    setBusy(false);
+  }
+}
+$("save-clip").addEventListener("click", () => void saveClip());
+
 $("delete-capture").addEventListener("click", async () => {
   const ok = await ask("Delete this video from your library?", { title: "Delete video", kind: "warning", okLabel: "Delete" });
   if (!ok) return;
@@ -532,6 +562,7 @@ addEventListener("keydown", (e) => {
       render();
     }
   } else if (!mod && e.key.toLowerCase() === "m") toggleMute();
+  else if (!mod && e.key.toLowerCase() === "f") void saveFrame();
   else if (e.key === "," || e.key === ".") {
     video.pause();
     seek(Math.max(0, Math.min(info.durationS, video.currentTime + (e.key === "," ? -1 : 1) / 30)));

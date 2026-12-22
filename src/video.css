@@ -57,3 +57,4 @@ body.vid { overflow: hidden; }
 .corner-grid { display: grid; grid-template-columns: repeat(2, 44px); gap: 6px; margin: 2px 0 4px; }
 .corner-grid button { height: 34px; padding: 0; justify-content: center; font-size: 16px; }
 .corner-grid button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+#kept { white-space: nowrap; }

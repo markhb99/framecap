@@ -301,6 +301,71 @@ pub fn still(src: &Path, at: f64, dst: &Path) -> Result<(), String> {
     run(&args, 0.0, |_| {})
 }
 
+/// Arguments that join whole videos one after another into `dst`, all at
+/// the size and frame rate of the first (others are fitted with black
+/// bars). Videos without sound get silence, so the sound stays in step.
+pub fn combine_args(srcs: &[(PathBuf, Probe)], dst: &Path) -> Result<Vec<String>, String> {
+    let (_, first) = srcs.first().ok_or("Pick at least two videos.")?;
+    let (w, h) = (first.width & !1, first.height & !1);
+    let fps = first.fps;
+    let codec = video_codec()?;
+    let any_audio = srcs.iter().any(|(_, p)| p.has_audio);
+    let mut a: Vec<String> = vec!["-y".into()];
+    for (path, _) in srcs {
+        a.extend(["-i".to_string(), path.to_string_lossy().into()]);
+    }
+    let mut f = String::new();
+    let mut inputs = String::new();
+    for (i, (_, p)) in srcs.iter().enumerate() {
+        f += &format!(
+            "[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps:.3},format=yuv420p[v{i}];"
+        );
+        inputs += &format!("[v{i}]");
+        if any_audio {
+            if p.has_audio {
+                f += &format!("[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a{i}];");
+            } else {
+                f += &format!("anullsrc=r=48000:cl=stereo,atrim=duration={:.3},aformat=sample_fmts=fltp:channel_layouts=stereo[a{i}];", p.duration_s);
+            }
+            inputs += &format!("[a{i}]");
+        }
+    }
+    let n = srcs.len();
+    if any_audio {
+        f += &format!("{inputs}concat=n={n}:v=1:a=1[vc][a];[vc]fps={fps:.3}[v]");
+    } else {
+        f += &format!("{inputs}concat=n={n}:v=1:a=0[vc];[vc]fps={fps:.3}[v]");
+    }
+    a.extend(["-filter_complex".to_string(), f, "-map".into(), "[v]".into()]);
+    if any_audio {
+        a.extend(["-map", "[a]", "-c:a"].map(String::from));
+        a.extend([audio_codec().to_string(), "-b:a".into(), "160k".into()]);
+    }
+    a.extend(codec.args(w, h, fps.round().clamp(1.0, 240.0) as u32));
+    a.extend(["-movflags", "+faststart"].map(String::from));
+    a.push(dst.to_string_lossy().into());
+    Ok(a)
+}
+
+/// The frame at `at` seconds, at full size.
+pub fn frame_rgba(src: &Path, at: f64, p: Probe) -> Result<image::RgbaImage, String> {
+    let out = command()
+        .args(["-v", "error", "-ss", &format!("{at:.3}"), "-i"])
+        .arg(src)
+        .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(spawn_err)?;
+    if !out.status.success() {
+        return Err(last_line(&out.stderr));
+    }
+    let want = (p.width * p.height * 4) as usize;
+    if out.stdout.len() < want {
+        return Err("Couldn't read that frame of the video.".into());
+    }
+    image::RgbaImage::from_raw(p.width, p.height, out.stdout[..want].to_vec()).ok_or_else(|| "Couldn't read that frame of the video.".into())
+}
+
 /// A strip of `n` small frames across the video, for the editor's timeline.
 pub fn filmstrip(src: &Path, p: Probe, n: u32, height: u32, dst: &Path) -> Result<(), String> {
     let every = (p.duration_s / n as f64).max(0.05);
@@ -377,11 +442,29 @@ mod tests {
         run(&mp4_args(&src, &branded, &segs, p, Some(&logo)).unwrap(), 3.0, |_| {}).unwrap();
         let b = probe(&branded).unwrap();
         assert!((b.duration_s - 3.0).abs() < 0.2 && b.has_audio, "{b:?}");
+        let f = frame_rgba(&src, 1.0, p).unwrap();
+        assert_eq!(f.dimensions(), (320, 240));
         let still_at = dir.join("logo.jpg");
         still(&branded, 2.5, &still_at).unwrap();
         let px = image::open(&still_at).unwrap().to_rgb8().get_pixel(290, 220).0;
         assert!(px[0] > 150 && px[1] < 110 && px[2] < 110, "logo pixel {px:?}");
         run(&gif_args(&src, &dir.join("logo.gif"), &segs, 200, 12, Some(&logo)), 3.0, |_| {}).unwrap();
+
+        // Two videos of different sizes, one silent, join into one.
+        let small = dir.join("small.mp4");
+        let mk: Vec<String> = ["-y", "-f", "lavfi", "-i", "testsrc=size=160x160:rate=30:duration=2", "-pix_fmt", "yuv420p"]
+            .iter()
+            .map(|s| s.to_string())
+            .chain(video_codec().unwrap().args(160, 160, 30))
+            .chain([small.to_string_lossy().to_string()])
+            .collect();
+        run(&mk, 2.0, |_| {}).unwrap();
+        let sp = probe(&small).unwrap();
+        assert!(!sp.has_audio);
+        let joined = dir.join("joined.mp4");
+        run(&combine_args(&[(src.clone(), p), (small.clone(), sp)], &joined).unwrap(), 8.0, |_| {}).unwrap();
+        let j = probe(&joined).unwrap();
+        assert!((j.duration_s - 8.0).abs() < 0.3 && j.has_audio && (j.width, j.height) == (320, 240), "{j:?}");
 
         // The joined video must keep a frame rate: Media Foundation's H.264
         // encoder (and mpeg4, used here to check it) refuse to start without.

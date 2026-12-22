@@ -411,7 +411,7 @@ fn store_media(app: &AppHandle, img: &RgbaImage, source_app: &str, title: &str, 
     Ok(id)
 }
 
-fn open_editor(app: &AppHandle, id: &str) -> CmdResult<()> {
+pub(crate) fn open_editor(app: &AppHandle, id: &str) -> CmdResult<()> {
     let is_video = {
         let st = app.state::<AppState>();
         let lib = st.library.lock().unwrap();
@@ -1231,6 +1231,9 @@ pub fn run() {
             video::video_strip,
             video::export_video,
             video::save_video_edits,
+            video::save_video_frame,
+            video::save_video_clip,
+            video::combine_videos,
             compare_captures,
             search_captures,
             auto_redact_done,
