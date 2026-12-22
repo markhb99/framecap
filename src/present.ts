@@ -168,7 +168,10 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 void listen<RecStatus>("rec-status", ({ payload: s }) => {
   document.body.dataset.state = s.state;
   paused = s.state === "paused";
-  $("pause").innerHTML = icon(paused ? "play" : "pause", 18);
+  if ($("pause").dataset.shown !== (paused ? "play" : "pause")) {
+    $("pause").dataset.shown = paused ? "play" : "pause";
+    $("pause").innerHTML = icon(paused ? "play" : "pause", 18);
+  }
   $("status").textContent =
     s.state === "countdown"
       ? `Recording in ${s.seconds}…`

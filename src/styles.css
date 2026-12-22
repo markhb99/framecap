@@ -221,3 +221,6 @@ select {
   background: color-mix(in srgb, var(--tint, var(--accent)) 14%, transparent);
 }
 .nav-item [data-icon] .ic, .capture-modes .mode [data-icon] .ic { width: 16px; height: 16px; }
+
+/* Clicks land on the button itself, even when its icon is swapped. */
+button svg, button span[data-icon] { pointer-events: none; }

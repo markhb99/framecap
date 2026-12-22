@@ -58,7 +58,10 @@ addEventListener("keydown", (e) => {
 void listen<RecStatus>("rec-status", ({ payload: s }) => {
   body.dataset.state = s.state;
   paused = s.state === "paused";
-  $("pause").innerHTML = icon(paused ? "play" : "pause", 18);
+  if ($("pause").dataset.shown !== (paused ? "play" : "pause")) {
+    $("pause").dataset.shown = paused ? "play" : "pause";
+    $("pause").innerHTML = icon(paused ? "play" : "pause", 18);
+  }
   $("pause").dataset.tip = paused ? "Resume" : "Pause";
   if (s.state === "countdown") {
     $("time").textContent = String(s.seconds);

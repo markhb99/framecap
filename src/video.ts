@@ -90,8 +90,17 @@ function drawPlayhead() {
   $("playhead").style.left = pct(video.currentTime);
   $("ph-knob").style.left = pct(video.currentTime);
   $("time").textContent = `${clock(video.currentTime)} / ${clock(info.durationS)}`;
-  $("play").innerHTML = icon(video.paused ? "play" : "pause", 20);
+  // Only swap the icon when it changes: replacing it every frame meant a
+  // click's press and release landed on different elements, and Chromium
+  // (Windows) then didn't count it as a click.
+  const want = video.paused ? "play" : "pause";
+  if (playIcon !== want) {
+    playIcon = want;
+    $("play").innerHTML = icon(want, 20);
+    $("play").setAttribute("aria-label", video.paused ? "Play" : "Pause");
+  }
 }
+let playIcon = "";
 
 // Seeks at most once a frame, so dragging stays smooth on long videos.
 let pendingSeek: number | null = null;
@@ -334,7 +343,10 @@ function togglePlay() {
     const segs = kept(edits);
     const at = playable(video.currentTime, segs);
     video.currentTime = at ?? segs[0]?.[0] ?? 0;
-    void video.play();
+    video.play().catch((err) => {
+      console.warn("play failed", err);
+      toast(`The video wouldn't play: ${err instanceof Error ? err.message : err}`, false);
+    });
   } else video.pause();
 }
 // If the library didn't know how long the video is, use what the player says.
