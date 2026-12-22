@@ -381,8 +381,33 @@ fn clean_segments(segments: Vec<Segment>, duration: f64) -> CmdResult<Vec<Segmen
     Ok(segs)
 }
 
-/// Saves the kept parts as an MP4 or an animated GIF at `path`.
+/// A logo from the editor: RGBA pixels already sized and faded, and its
+/// top-left corner in video pixels.
+#[derive(Deserialize)]
+pub struct LogoSpec {
+    w: u32,
+    h: u32,
+    x: u32,
+    y: u32,
+    rgba: Vec<u8>,
+}
+
+/// Writes the logo's pixels for FFmpeg, kept inside the video's frame.
+fn logo_input(app: &AppHandle, logo: LogoSpec, p: ffmpeg::Probe) -> CmdResult<ffmpeg::LogoInput> {
+    if logo.w == 0 || logo.h == 0 || logo.w > p.width || logo.h > p.height || logo.rgba.len() != (logo.w * logo.h * 4) as usize {
+        return Err("The logo doesn't fit this video. Try a smaller size.".into());
+    }
+    let st = app.state::<AppState>();
+    std::fs::create_dir_all(&st.cache_dir).map_err(e)?;
+    let path = st.cache_dir.join(format!("logo-{}.rgba", uuid::Uuid::new_v4().simple()));
+    std::fs::write(&path, &logo.rgba).map_err(e)?;
+    Ok(ffmpeg::LogoInput { path, w: logo.w, h: logo.h, x: logo.x.min(p.width - logo.w), y: logo.y.min(p.height - logo.h) })
+}
+
+/// Saves the kept parts as an MP4 or an animated GIF at `path`, with the
+/// logo on it if one is given.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn export_video(
     app: AppHandle,
     id: String,
@@ -391,22 +416,33 @@ pub async fn export_video(
     kind: String,
     gif_width: Option<u32>,
     gif_fps: Option<u32>,
+    logo: Option<LogoSpec>,
 ) -> CmdResult<()> {
     let (src, _) = video_file(&app, &id)?;
     let p = ffmpeg::probe(&src)?;
     let segs = clean_segments(segments, p.duration_s)?;
     let total: f64 = segs.iter().map(|(a, b)| b - a).sum();
     let dst = PathBuf::from(&path);
+    let logo = logo.map(|l| logo_input(&app, l, p)).transpose()?;
     let args = if kind == "gif" {
         let width = gif_width.unwrap_or(800).clamp(120, p.width.max(120));
-        ffmpeg::gif_args(&src, &dst, &segs, width, gif_fps.unwrap_or(12).clamp(4, 30))
+        ffmpeg::gif_args(&src, &dst, &segs, width, gif_fps.unwrap_or(12).clamp(4, 30), logo.as_ref())
     } else {
-        ffmpeg::mp4_args(&src, &dst, &segs, p)?
+        match ffmpeg::mp4_args(&src, &dst, &segs, p, logo.as_ref()) {
+            Ok(a) => a,
+            Err(err) => {
+                if let Some(l) = &logo {
+                    let _ = std::fs::remove_file(&l.path);
+                }
+                return Err(err);
+            }
+        }
     };
+    let logo_file = logo.map(|l| l.path);
     let app2 = app.clone();
     let id2 = id.clone();
     let dst2 = dst.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let r = tauri::async_runtime::spawn_blocking(move || {
         ffmpeg::run(&args, total, |f| {
             let _ = app2.emit("video-progress", (&id2, f));
         })
@@ -415,7 +451,11 @@ pub async fn export_video(
         })
     })
     .await
-    .map_err(e)??;
+    .map_err(e);
+    if let Some(f) = logo_file {
+        let _ = std::fs::remove_file(f);
+    }
+    r??;
     Ok(())
 }
 
@@ -438,7 +478,7 @@ async fn save_video_edits_inner(app: &AppHandle, id: &str, segments: Vec<Segment
     let segs = clean_segments(segments, p.duration_s)?;
     let total: f64 = segs.iter().map(|(a, b)| b - a).sum();
     let tmp = src.with_extension("new.mp4");
-    let args = ffmpeg::mp4_args(&src, &tmp, &segs, p)?;
+    let args = ffmpeg::mp4_args(&src, &tmp, &segs, p, None)?;
     let app2 = app.clone();
     let id2 = id.clone();
     let tmp2 = tmp.clone();

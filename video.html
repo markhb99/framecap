@@ -24,6 +24,7 @@
       <div class="cluster">
         <span class="save-state muted" id="save-state"></span>
         <button id="delete-capture" class="ghost icon-only danger-text" data-tip="Delete this video" aria-label="Delete this video"><span data-icon="trash"></span></button>
+        <button id="logo-btn" data-tip="Put your logo or a watermark on the video"><span data-icon="stamp"></span>Logo / Watermark</button>
         <button id="apply" data-tip="Replace the video in your library with the trimmed one"><span data-icon="check"></span>Save trims</button>
         <button id="save-gif" data-tip="Save as an animated GIF"><span data-icon="gif"></span>GIF…</button>
         <button id="save-mp4" class="primary" data-tip="Save as an MP4 file (Ctrl+S)"><span data-icon="save"></span>Save MP4…</button>
@@ -32,6 +33,7 @@
 
     <main class="vstage" id="vstage">
       <video id="video" preload="auto" playsinline></video>
+      <img id="logo-over" class="logo-over" alt="" hidden />
       <div class="vbusy" id="busy" hidden><div class="bar"><span id="busy-fill"></span></div><div id="busy-text">Working…</div></div>
     </main>
 
@@ -70,6 +72,36 @@
       </div>
       <p class="muted small hint">Drag the yellow handles (or use <b>Start here</b> and <b>End here</b>) to trim. Drag across the film to cut out a part; click a red part to put it back. Then click <b>Save trims</b>.</p>
     </footer>
+
+    <div class="pop" id="logo-pop" hidden>
+      <h3>Logo / Watermark</h3>
+      <div class="logo-pick">
+        <div class="logo-thumb" id="logo-thumb"><span class="muted small">No logo yet</span></div>
+        <div class="logo-pick-btns">
+          <button id="logo-choose">Choose image…</button>
+          <button id="logo-remove" class="ghost danger-text">Remove</button>
+        </div>
+        <input type="file" id="logo-file" accept="image/png,image/webp,image/svg+xml,image/gif,image/jpeg" hidden />
+      </div>
+      <label class="check"><input type="checkbox" id="logo-on" checked /> Put it on every video</label>
+      <div class="field"><span class="label">Position</span>
+        <div class="corner-grid" id="logo-corners">
+          <button data-corner="tl" aria-label="Top left" data-tip="Top left">↖</button>
+          <button data-corner="tr" aria-label="Top right" data-tip="Top right">↗</button>
+          <button data-corner="bl" aria-label="Bottom left" data-tip="Bottom left">↙</button>
+          <button data-corner="br" aria-label="Bottom right" data-tip="Bottom right">↘</button>
+        </div>
+        <span class="muted small" id="logo-where">Or drag the logo on the video to put it anywhere.</span>
+      </div>
+      <label class="field"><span class="label">Size <span class="muted" id="logo-size-v"></span></span>
+        <input type="range" id="logo-size" min="5" max="40" step="1" value="15" /></label>
+      <label class="field"><span class="label">Edge margin <span class="muted" id="logo-margin-v"></span></span>
+        <input type="range" id="logo-margin" min="0" max="10" step="0.5" value="2.5" /></label>
+      <label class="field"><span class="label">Opacity <span class="muted" id="logo-opacity-v"></span></span>
+        <input type="range" id="logo-opacity" min="20" max="100" step="5" value="85" /></label>
+      <p class="muted small">PNG, WebP or SVG keep their transparent parts. It's added when you click Save MP4 or GIF; your library copy stays as it is.</p>
+      <div class="btn-row"><button id="logo-done" class="primary">Done</button></div>
+    </div>
 
     <div class="pop" id="gif-pop" hidden>
       <h3>Save as GIF</h3>

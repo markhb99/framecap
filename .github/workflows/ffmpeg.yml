@@ -24,7 +24,7 @@ env:
     --enable-encoder=rawvideo,aac,gif,mjpeg,mpeg4,pcm_f32le
     --enable-parser=h264,hevc,aac,mpeg4video
     --enable-bsf=h264_mp4toannexb,aac_adtstoasc,extract_extradata
-    --enable-filter=trim,atrim,setpts,asetpts,concat,fps,scale,split,palettegen,paletteuse,tile,format,aformat,aresample,amix,anull,null,buffer,buffersink,abuffer,abuffersink,crop,pad
+    --enable-filter=trim,atrim,setpts,asetpts,concat,fps,scale,split,palettegen,paletteuse,tile,format,aformat,aresample,amix,anull,null,buffer,buffersink,abuffer,abuffersink,crop,pad,overlay
 
 jobs:
   windows:

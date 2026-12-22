@@ -45,3 +45,15 @@ body.vid { overflow: hidden; }
 .peek-frame { border-radius: 6px; background-color: #0f1014; background-repeat: no-repeat; }
 .peek span { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 4px 2px; }
 .speed { height: 30px; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.logo-over { position: absolute; image-rendering: auto; z-index: 2; cursor: move; touch-action: none; user-select: none; -webkit-user-drag: none; outline: 1px dashed transparent; outline-offset: 2px; }
+.logo-over:hover, .logo-over.dragging { outline-color: rgba(255,255,255,.7); }
+.logo-pick { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.logo-thumb { width: 96px; height: 64px; border-radius: 8px; border: 1px dashed var(--border-strong); display: grid; place-items: center; background: repeating-conic-gradient(#0000 0 25%, rgba(127,127,127,.15) 0 50%) 0 0 / 12px 12px; overflow: hidden; }
+.logo-thumb img { max-width: 88px; max-height: 56px; }
+.logo-pick-btns { display: flex; flex-direction: column; gap: 6px; }
+.pop .check { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; }
+.pop input[type=range] { width: 100%; }
+#logo-btn.on { color: var(--accent); border-color: var(--accent); }
+.corner-grid { display: grid; grid-template-columns: repeat(2, 44px); gap: 6px; margin: 2px 0 4px; }
+.corner-grid button { height: 34px; padding: 0; justify-content: center; font-size: 16px; }
+.corner-grid button.on { background: var(--accent); color: #fff; border-color: var(--accent); }

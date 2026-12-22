@@ -46,6 +46,15 @@ export interface VideoInfo {
   poster: string;
 }
 
+/** A logo ready to burn into a video: RGBA pixels and where they go. */
+export interface LogoPixels {
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  rgba: number[];
+}
+
 /** A kept part of a video, [start, end] in seconds. */
 export type Segment = [number, number];
 
@@ -162,8 +171,8 @@ export const api = {
   installUpdate: () => invoke<void>("install_update"),
   videoInfo: (id: string) => invoke<VideoInfo>("video_info", { id }),
   videoStrip: (id: string) => invoke<string>("video_strip", { id }),
-  exportVideo: (id: string, segments: Segment[], path: string, kind: "mp4" | "gif", gifWidth?: number, gifFps?: number) =>
-    invoke<void>("export_video", { id, segments, path, kind, gifWidth: gifWidth ?? null, gifFps: gifFps ?? null }),
+  exportVideo: (id: string, segments: Segment[], path: string, kind: "mp4" | "gif", gifWidth?: number, gifFps?: number, logo?: LogoPixels | null) =>
+    invoke<void>("export_video", { id, segments, path, kind, gifWidth: gifWidth ?? null, gifFps: gifFps ?? null, logo: logo ?? null }),
   saveVideoEdits: (id: string, segments: Segment[]) => invoke<void>("save_video_edits", { id, segments }),
 };
 

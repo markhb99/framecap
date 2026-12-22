@@ -3,7 +3,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { ask, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { api, fileUrl, hydrateIcons, toast, type VideoInfo } from "./ipc.ts";
+import { api, fileUrl, hydrateIcons, toast, type LogoPixels, type VideoInfo } from "./ipc.ts";
 import { icon } from "./icons.ts";
 import { kept, playable, total, type Edits, type Segment } from "./videoModel.ts";
 
@@ -81,7 +81,7 @@ function render() {
   ($("apply") as HTMLButtonElement).disabled = !changed || busy;
   const k = total(kept(edits));
   $("kept").textContent = changed ? `Keeping ${short(k)} of ${short(d)}` : "";
-  for (const b of ["save-mp4", "save-gif", "delete-capture", "new-video"]) ($(b) as HTMLButtonElement).disabled = busy;
+  for (const b of ["save-mp4", "save-gif", "delete-capture", "new-video", "logo-btn"]) ($(b) as HTMLButtonElement).disabled = busy;
   drawPlayhead();
 }
 
@@ -358,6 +358,7 @@ video.addEventListener("loadedmetadata", () => {
   edits = { ...edits, start: Math.min(edits.start, video.duration), end: whole ? video.duration : Math.min(edits.end, video.duration) };
   render();
   renderRuler();
+  placeLogo();
 });
 $("play").addEventListener("click", togglePlay);
 const speed = $("speed") as HTMLSelectElement;
@@ -410,8 +411,8 @@ async function saveMp4() {
   if (!path) return;
   setBusy(true, "Saving the MP4…");
   try {
-    await api.exportVideo(id, kept(edits), path, "mp4");
-    toast("Saved the MP4");
+    await api.exportVideo(id, kept(edits), path, "mp4", undefined, undefined, await logoPixels());
+    toast(logoActive() ? "Saved the MP4 with your logo" : "Saved the MP4");
   } catch (e) {
     toast(`Couldn't save: ${e}`, false);
   } finally {
@@ -447,6 +448,7 @@ function gifWidths() {
   }
 }
 $("save-gif").addEventListener("click", () => {
+  logoPop.hidden = true;
   gifPop.hidden = !gifPop.hidden;
   gifWidths();
   gifNote();
@@ -462,7 +464,7 @@ $("gif-go").addEventListener("click", async () => {
   const fps = Number(($("gif-fps") as HTMLSelectElement).value);
   setBusy(true, "Making the GIF…");
   try {
-    await api.exportVideo(id, kept(edits), path, "gif", Math.min(w, info.width), fps);
+    await api.exportVideo(id, kept(edits), path, "gif", Math.min(w, info.width), fps, await logoPixels());
     toast("Saved the GIF");
   } catch (e) {
     toast(`Couldn't make the GIF: ${e}`, false);
@@ -523,7 +525,8 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     void saveMp4();
   } else if (e.key === "Escape") {
-    if (!gifPop.hidden) gifPop.hidden = true;
+    if (!logoPop.hidden) logoPop.hidden = true;
+    else if (!gifPop.hidden) gifPop.hidden = true;
     else if (selection) {
       selection = null;
       render();
@@ -541,6 +544,212 @@ addEventListener("keydown", (e) => {
   }
 });
 
+// ---------------------------------------------------------------- logo
+
+// The logo is kept on this computer and shown on every video until it's
+// turned off. It goes into saved MP4s and GIFs, never the library copy.
+interface LogoSettings {
+  src: string;
+  on: boolean;
+  corner: "tl" | "tr" | "bl" | "br" | "custom";
+  /** Top-left corner as a share of the video's width and height, when dragged. */
+  fx: number;
+  fy: number;
+  size: number; // % of the video's width
+  opacity: number; // %
+  margin: number; // % of the video's width, from the edges
+}
+const LOGO_KEY = "framecap.logo";
+let logo: LogoSettings = { src: "", on: true, corner: "br", fx: 0.8, fy: 0.8, size: 15, opacity: 85, margin: 2.5, ...JSON.parse(localStorage.getItem(LOGO_KEY) ?? "{}") };
+const logoImg = new Image();
+const logoActive = () => !!logo.src && logo.on && logoImg.complete && logoImg.naturalWidth > 0;
+
+function saveLogo() {
+  try {
+    localStorage.setItem(LOGO_KEY, JSON.stringify(logo));
+  } catch {
+    toast("That image is too big to keep. Try a smaller one.", false);
+  }
+}
+
+/** The logo's box in video pixels. */
+function logoBox() {
+  const w = Math.max(8, Math.round((info.width * logo.size) / 100));
+  const h = Math.max(1, Math.round((w * logoImg.naturalHeight) / Math.max(1, logoImg.naturalWidth)));
+  const bw = Math.min(w, info.width);
+  const bh = Math.min(h, info.height);
+  const m = Math.round((info.width * logo.margin) / 100);
+  let x: number;
+  let y: number;
+  if (logo.corner === "custom") {
+    x = Math.round(logo.fx * info.width);
+    y = Math.round(logo.fy * info.height);
+  } else {
+    x = logo.corner.endsWith("l") ? m : info.width - bw - m;
+    y = logo.corner.startsWith("t") ? m : info.height - bh - m;
+  }
+  return { w: bw, h: bh, x: Math.max(0, Math.min(info.width - bw, x)), y: Math.max(0, Math.min(info.height - bh, y)) };
+}
+
+/** Puts the preview over the picture, where the video is drawn. */
+function placeLogo() {
+  const over = $("logo-over") as HTMLImageElement;
+  if (!info || !logoActive()) {
+    over.hidden = true;
+    return;
+  }
+  const vw = video.clientWidth;
+  const vh = video.clientHeight;
+  const scale = Math.min(vw / info.width, vh / info.height);
+  const left = video.offsetLeft + (vw - info.width * scale) / 2;
+  const top = video.offsetTop + (vh - info.height * scale) / 2;
+  const b = logoBox();
+  if (over.src !== logo.src) over.src = logo.src;
+  over.style.left = `${left + b.x * scale}px`;
+  over.style.top = `${top + b.y * scale}px`;
+  over.style.width = `${b.w * scale}px`;
+  over.style.height = `${b.h * scale}px`;
+  over.style.opacity = String(logo.opacity / 100);
+  over.hidden = false;
+}
+new ResizeObserver(() => placeLogo()).observe(video);
+
+// Drag the logo anywhere on the picture.
+{
+  const over = $("logo-over") as HTMLImageElement;
+  let start: { px: number; py: number; x: number; y: number } | null = null;
+  over.addEventListener("dragstart", (e) => e.preventDefault());
+  over.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !info) return;
+    e.preventDefault();
+    e.stopPropagation();
+    over.setPointerCapture(e.pointerId);
+    over.classList.add("dragging");
+    const b = logoBox();
+    start = { px: e.clientX, py: e.clientY, x: b.x, y: b.y };
+  });
+  over.addEventListener("pointermove", (e) => {
+    if (!start || !info) return;
+    const scale = Math.min(video.clientWidth / info.width, video.clientHeight / info.height) || 1;
+    const b = logoBox();
+    const x = Math.max(0, Math.min(info.width - b.w, start.x + (e.clientX - start.px) / scale));
+    const y = Math.max(0, Math.min(info.height - b.h, start.y + (e.clientY - start.py) / scale));
+    logo = { ...logo, corner: "custom", fx: x / info.width, fy: y / info.height };
+    placeLogo();
+  });
+  const end = () => {
+    if (!start) return;
+    start = null;
+    over.classList.remove("dragging");
+    updateLogo({});
+  };
+  over.addEventListener("pointerup", end);
+  over.addEventListener("lostpointercapture", end);
+}
+video.addEventListener("loadedmetadata", placeLogo);
+
+async function logoPixels(): Promise<LogoPixels | null> {
+  if (!info || !logoActive()) return null;
+  await logoImg.decode().catch(() => undefined);
+  const b = logoBox();
+  const c = document.createElement("canvas");
+  c.width = b.w;
+  c.height = b.h;
+  const ctx = c.getContext("2d")!;
+  ctx.globalAlpha = logo.opacity / 100;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(logoImg, 0, 0, b.w, b.h);
+  return { ...b, rgba: Array.from(ctx.getImageData(0, 0, b.w, b.h).data) };
+}
+
+function renderLogoPanel() {
+  const thumb = $("logo-thumb");
+  if (logo.src) {
+    const im = document.createElement("img");
+    im.src = logo.src;
+    im.alt = "Your logo";
+    thumb.replaceChildren(im);
+  } else {
+    const sp = document.createElement("span");
+    sp.className = "muted small";
+    sp.textContent = "No logo yet";
+    thumb.replaceChildren(sp);
+  }
+  ($("logo-remove") as HTMLButtonElement).disabled = !logo.src;
+  ($("logo-on") as HTMLInputElement).checked = logo.on;
+  for (const b of $("logo-corners").querySelectorAll<HTMLButtonElement>("button")) b.classList.toggle("on", b.dataset.corner === logo.corner);
+  $("logo-where").textContent = logo.corner === "custom" ? "Placed where you dragged it. Pick a corner to snap it back." : "Or drag the logo on the video to put it anywhere.";
+  ($("logo-margin") as HTMLInputElement).value = String(logo.margin);
+  $("logo-margin-v").textContent = `${logo.margin}%`;
+  ($("logo-margin") as HTMLInputElement).disabled = logo.corner === "custom";
+  ($("logo-size") as HTMLInputElement).value = String(logo.size);
+  ($("logo-opacity") as HTMLInputElement).value = String(logo.opacity);
+  $("logo-size-v").textContent = `${logo.size}%`;
+  $("logo-opacity-v").textContent = `${logo.opacity}%`;
+  $("logo-btn").classList.toggle("on", logoActive());
+}
+function updateLogo(next: Partial<LogoSettings>) {
+  logo = { ...logo, ...next };
+  saveLogo();
+  if (logoImg.src !== logo.src) logoImg.src = logo.src;
+  renderLogoPanel();
+  placeLogo();
+}
+logoImg.addEventListener("load", () => {
+  renderLogoPanel();
+  placeLogo();
+});
+if (logo.src) logoImg.src = logo.src;
+
+const logoPop = $("logo-pop");
+$("logo-btn").addEventListener("click", () => {
+  gifPop.hidden = true;
+  logoPop.hidden = !logoPop.hidden;
+  renderLogoPanel();
+  if (!logoPop.hidden && !logo.src) $("logo-file").click();
+});
+$("logo-done").addEventListener("click", () => (logoPop.hidden = true));
+$("logo-choose").addEventListener("click", () => $("logo-file").click());
+$("logo-remove").addEventListener("click", () => updateLogo({ src: "" }));
+$("logo-on").addEventListener("change", (e) => updateLogo({ on: (e.target as HTMLInputElement).checked }));
+for (const b of $("logo-corners").querySelectorAll<HTMLButtonElement>("button")) {
+  b.addEventListener("click", () => updateLogo({ corner: b.dataset.corner as LogoSettings["corner"] }));
+}
+$("logo-margin").addEventListener("input", (e) => updateLogo({ margin: Number((e.target as HTMLInputElement).value) }));
+$("logo-size").addEventListener("input", (e) => updateLogo({ size: Number((e.target as HTMLInputElement).value) }));
+$("logo-opacity").addEventListener("input", (e) => updateLogo({ opacity: Number((e.target as HTMLInputElement).value) }));
+$("logo-file").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  try {
+    updateLogo({ src: await shrinkImage(file), on: true });
+  } catch {
+    toast("That file couldn't be read as a picture.", false);
+  }
+});
+
+/** Reads a picture and keeps at most 1000 px of it, as a PNG data URL. */
+async function shrinkImage(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const im = new Image();
+    im.src = url;
+    await im.decode();
+    const w0 = im.naturalWidth || 512;
+    const h0 = im.naturalHeight || 512;
+    const k = Math.min(1, 1000 / Math.max(w0, h0));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w0 * k));
+    c.height = Math.max(1, Math.round(h0 * k));
+    c.getContext("2d")!.drawImage(im, 0, 0, c.width, c.height);
+    return c.toDataURL("image/png");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 // ---------------------------------------------------------------- start
 
 async function load() {
@@ -554,6 +763,8 @@ async function load() {
   video.playbackRate = Number(speed.value) || 1;
   render();
   renderRuler();
+  renderLogoPanel();
+  placeLogo();
   try {
     const strip = await api.videoStrip(id);
     stripUrl = fileUrl(strip);

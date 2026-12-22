@@ -220,11 +220,40 @@ pub fn join_filter(segments: &[Segment], audio: bool, fps: Option<f64>) -> Strin
     f
 }
 
+/// A logo to put on a video: raw RGBA pixels (already sized and faded),
+/// written to a file FFmpeg reads as a second input, and where it goes.
+#[derive(Debug, Clone)]
+pub struct LogoInput {
+    pub path: PathBuf,
+    pub w: u32,
+    pub h: u32,
+    pub x: u32,
+    pub y: u32,
+}
+
+impl LogoInput {
+    fn input_args(&self) -> Vec<String> {
+        vec!["-f".into(), "rawvideo".into(), "-pix_fmt".into(), "rgba".into(), "-s".into(), format!("{}x{}", self.w, self.h), "-i".into(), self.path.to_string_lossy().into()]
+    }
+    /// Lays the logo over `[from]`, giving `[to]`. The logo is one frame;
+    /// overlay keeps showing it for the whole video.
+    fn filter(&self, from: &str, to: &str) -> String {
+        format!(";[{from}][1:v]overlay=x={}:y={}:format=auto[{to}]", self.x, self.y)
+    }
+}
+
 /// Arguments that write the kept parts of `src` to an MP4 at `dst`.
-pub fn mp4_args(src: &Path, dst: &Path, segments: &[Segment], p: Probe) -> Result<Vec<String>, String> {
+pub fn mp4_args(src: &Path, dst: &Path, segments: &[Segment], p: Probe, logo: Option<&LogoInput>) -> Result<Vec<String>, String> {
     let codec = video_codec()?;
     let mut a: Vec<String> = vec!["-y".into(), "-i".into(), src.to_string_lossy().into()];
-    a.extend(["-filter_complex".to_string(), join_filter(segments, p.has_audio, Some(p.fps)), "-map".into(), "[v]".into()]);
+    let mut f = join_filter(segments, p.has_audio, Some(p.fps));
+    let mut out = "[v]";
+    if let Some(l) = logo {
+        a.extend(l.input_args());
+        f += &l.filter("v", "vl");
+        out = "[vl]";
+    }
+    a.extend(["-filter_complex".to_string(), f, "-map".into(), out.into()]);
     if p.has_audio {
         a.extend(["-map", "[a]", "-c:a"].map(String::from));
         a.extend([audio_codec().to_string(), "-b:a".into(), "160k".into()]);
@@ -237,23 +266,22 @@ pub fn mp4_args(src: &Path, dst: &Path, segments: &[Segment], p: Probe) -> Resul
 
 /// Arguments that turn the kept parts of `src` into an animated GIF with a
 /// palette made for this clip, so screen colours stay true.
-pub fn gif_args(src: &Path, dst: &Path, segments: &[Segment], width: u32, fps: u32) -> Vec<String> {
+pub fn gif_args(src: &Path, dst: &Path, segments: &[Segment], width: u32, fps: u32, logo: Option<&LogoInput>) -> Vec<String> {
     let mut f = join_filter(segments, false, None);
+    let mut from = "v";
+    if let Some(l) = logo {
+        f += &l.filter("v", "vl");
+        from = "vl";
+    }
     f += &format!(
-        ";[v]fps={fps},scale={width}:-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[g]"
+        ";[{from}]fps={fps},scale={width}:-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[g]"
     );
-    vec![
-        "-y".into(),
-        "-i".into(),
-        src.to_string_lossy().into(),
-        "-filter_complex".into(),
-        f,
-        "-map".into(),
-        "[g]".into(),
-        "-loop".into(),
-        "0".into(),
-        dst.to_string_lossy().into(),
-    ]
+    let mut a: Vec<String> = vec!["-y".into(), "-i".into(), src.to_string_lossy().into()];
+    if let Some(l) = logo {
+        a.extend(l.input_args());
+    }
+    a.extend(["-filter_complex".into(), f, "-map".into(), "[g]".into(), "-loop".into(), "0".into(), dst.to_string_lossy().into()]);
+    a
 }
 
 /// A still frame from `src` at `at` seconds, as a JPEG.
@@ -337,10 +365,23 @@ mod tests {
         let segs = [(0.0, 1.5), (3.0, 4.5)];
         let cut = dir.join("cut.mp4");
         let mut last = 0.0;
-        run(&mp4_args(&src, &cut, &segs, p).unwrap(), 3.0, |f| last = f).unwrap();
+        run(&mp4_args(&src, &cut, &segs, p, None).unwrap(), 3.0, |f| last = f).unwrap();
         let c = probe(&cut).unwrap();
         assert!((c.duration_s - 3.0).abs() < 0.2 && c.has_audio, "{c:?}");
         assert!(last > 0.5, "progress {last}");
+
+        // A logo goes on the MP4 and the GIF.
+        let logo = LogoInput { path: dir.join("logo.rgba"), w: 40, h: 20, x: 270, y: 210 };
+        std::fs::write(&logo.path, [255u8, 0, 0, 200].repeat(40 * 20)).unwrap();
+        let branded = dir.join("logo.mp4");
+        run(&mp4_args(&src, &branded, &segs, p, Some(&logo)).unwrap(), 3.0, |_| {}).unwrap();
+        let b = probe(&branded).unwrap();
+        assert!((b.duration_s - 3.0).abs() < 0.2 && b.has_audio, "{b:?}");
+        let still_at = dir.join("logo.jpg");
+        still(&branded, 2.5, &still_at).unwrap();
+        let px = image::open(&still_at).unwrap().to_rgb8().get_pixel(290, 220).0;
+        assert!(px[0] > 150 && px[1] < 110 && px[2] < 110, "logo pixel {px:?}");
+        run(&gif_args(&src, &dir.join("logo.gif"), &segs, 200, 12, Some(&logo)), 3.0, |_| {}).unwrap();
 
         // The joined video must keep a frame rate: Media Foundation's H.264
         // encoder (and mpeg4, used here to check it) refuse to start without.
@@ -352,7 +393,7 @@ mod tests {
         assert!((probe(&strict).unwrap().fps - 30.0).abs() < 0.5);
 
         let gif = dir.join("clip.gif");
-        run(&gif_args(&src, &gif, &segs, 200, 12), 3.0, |_| {}).unwrap();
+        run(&gif_args(&src, &gif, &segs, 200, 12, None), 3.0, |_| {}).unwrap();
         let g = probe(&gif).unwrap();
         assert_eq!(g.width, 200);
 

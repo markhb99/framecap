@@ -57,6 +57,9 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
   Hover the film for a preview frame, drag the time ruler to scrub, change
   playback speed, and step frame by frame with `,` and `.`. Undo/redo, play, and *Save
   trims* to replace the library copy, or *Save MP4…* to save a trimmed copy.
+- **Your logo on videos**: *Logo* in the video editor. Pick an image once,
+  choose the corner, size and how see-through it is. It shows on the video and
+  is added to every MP4 and GIF you save (the library copy stays clean).
 - **Animated GIFs**: *GIF…* in the video editor saves the kept parts as a GIF
   at the width and smoothness you choose, with colours tuned to the clip.
 - **Talk over screenshots**: pick captures in the library, then *Talk over
