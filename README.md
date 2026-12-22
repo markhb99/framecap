@@ -64,6 +64,12 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
 - **Your logo on videos**: *Logo* in the video editor. Pick an image once,
   choose the corner, size and how see-through it is. It shows on the video and
   is added to every MP4 and GIF you save (the library copy stays clean).
+- **Transcribe**: *Transcribe* in the video editor writes down what's said, on
+  this computer (the speech model downloads once, about 80 MB). Click a line to
+  jump there, *Copy text* to paste it into Notepad, Word or an email, or save
+  it as a .txt, with or without times. Transcripts are searchable in the
+  library. Turn on the transcribe switch on the recording bar to start it
+  automatically when a new recording opens (off by default).
 - **Video in video**: *Video in video* in the editor lays another library video
   over this one. Drag it where you want it, size it, choose when it starts and
   whether its sound is mixed in. It's added to the MP4 and GIF you save.

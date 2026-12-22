@@ -67,3 +67,18 @@ body.vid { overflow: hidden; }
 .pip-list button.on { border-color: var(--accent); }
 .pip-list button span { position: absolute; right: 3px; bottom: 3px; font-size: 10px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.65); color: #fff; }
 #pip-btn.on { color: var(--accent); border-color: var(--accent); }
+
+/* Transcript */
+.tr-pop { width: 400px; }
+.tr-go { display: flex; gap: 8px; margin-bottom: 10px; }
+.tr-go select { flex: 1; }
+.tr-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; margin: 0 0 10px; }
+.tr-bar > div { height: 100%; width: 0; background: var(--accent, #2563eb); transition: width 0.3s; }
+.tr-text { max-height: 46vh; overflow: auto; margin: 0 -6px 10px; font-size: 13px; line-height: 1.5; -webkit-user-select: text; user-select: text; }
+.tr-line { display: flex; gap: 10px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.tr-line:hover { background: var(--hover, rgba(127, 127, 127, 0.12)); }
+.tr-line.now { background: rgba(255, 176, 0, 0.16); }
+.tr-line time { flex: none; width: 42px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tr-actions { display: flex; align-items: center; gap: 8px; }
+.tr-actions .check { margin: 0; }
+.tr-actions .grow { flex: 1; }

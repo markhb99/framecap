@@ -99,6 +99,12 @@ impl Library {
         if !has_duration {
             conn.execute_batch("ALTER TABLE captures ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0;")?;
         }
+        let has_transcript = conn
+            .prepare("SELECT 1 FROM pragma_table_info('captures') WHERE name = 'transcript'")?
+            .exists([])?;
+        if !has_transcript {
+            conn.execute_batch("ALTER TABLE captures ADD COLUMN transcript TEXT NOT NULL DEFAULT '';")?;
+        }
         Ok(())
     }
 
@@ -113,6 +119,10 @@ impl Library {
     }
     pub fn video_path(&self, id: &str) -> PathBuf {
         self.root.join("captures").join(format!("{id}.mp4"))
+    }
+    /// A video's transcript with timestamps, as the editor saved it.
+    pub fn transcript_path(&self, id: &str) -> PathBuf {
+        self.root.join("captures").join(format!("{id}.transcript.json"))
     }
     pub fn thumb_path(&self, id: &str) -> PathBuf {
         self.root.join("thumbs").join(format!("{id}.jpg"))
@@ -134,9 +144,20 @@ impl Library {
     pub fn set_ocr_text(&self, id: &str, text: &str) -> rusqlite::Result<()> {
         self.conn
             .execute("UPDATE captures SET ocr_text = ?2 WHERE id = ?1", params![id, text])?;
+        self.refresh_search_text(id)
+    }
+
+    /// Keeps what a video says searchable along with the text on screen.
+    pub fn set_transcript(&self, id: &str, text: &str) -> rusqlite::Result<()> {
+        self.conn
+            .execute("UPDATE captures SET transcript = ?2 WHERE id = ?1", params![id, text])?;
+        self.refresh_search_text(id)
+    }
+
+    fn refresh_search_text(&self, id: &str) -> rusqlite::Result<()> {
         self.conn.execute(
-            "UPDATE captures_fts SET ocr_text = ?2 WHERE id = ?1",
-            params![id, text],
+            "UPDATE captures_fts SET ocr_text = (SELECT trim(coalesce(ocr_text, '') || char(10) || transcript) FROM captures WHERE id = ?1) WHERE id = ?1",
+            params![id],
         )?;
         Ok(())
     }
@@ -292,6 +313,7 @@ impl Library {
             self.annotations_path(id),
             self.thumb_path(id),
             self.video_path(id),
+            self.transcript_path(id),
         ] {
             let _ = fs::remove_file(p);
         }
@@ -386,6 +408,11 @@ mod tests {
         let loose = ids(SearchFilter { words: vec![vec!["acme".into()], vec!["budget".into()]], ..Default::default() });
         assert_eq!(loose.len(), 2);
         assert!(ids(SearchFilter { words: vec![vec!["zebra".into()]], ..Default::default() }).is_empty());
+        // What a video says is searchable too, and survives new OCR text.
+        lib.set_transcript("c", "today we look at the zebra crossing").unwrap();
+        lib.set_ocr_text("c", "Invoice review call").unwrap();
+        assert_eq!(ids(SearchFilter { words: vec![vec!["zebra".into()]], ..Default::default() }), ["c"]);
+        assert_eq!(ids(SearchFilter { words: vec![invoice.clone()], video: Some(true), ..Default::default() }), ["c"]);
     }
 
     #[test]

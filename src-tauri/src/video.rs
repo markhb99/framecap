@@ -17,7 +17,7 @@ use crate::{e, settings, store_media, AppState, CmdResult};
 pub const BAR_LABEL: &str = "recbar";
 pub const PRESENT_LABEL: &str = "present";
 pub const DRAW_LABEL: &str = "recdraw";
-const BAR_W: f64 = 532.0;
+const BAR_W: f64 = 572.0;
 const BAR_H: f64 = 56.0;
 
 /// A recording that has been set up or is running.
@@ -28,6 +28,8 @@ pub struct State {
     running: bool,
     /// The recorded area on the desktop, for the drawing window.
     area: Option<Rect>,
+    /// New recordings to transcribe as soon as they open in the editor.
+    transcribe: std::collections::HashSet<String>,
 }
 
 #[derive(Clone)]
@@ -191,12 +193,14 @@ pub struct Sound {
     cursor: bool,
     #[serde(default)]
     effects: bool,
+    #[serde(default)]
+    transcribe: bool,
 }
 
 #[tauri::command]
 pub fn rec_sound(app: AppHandle) -> Sound {
     let s = settings(&app);
-    Sound { mic: s.record_mic, system: s.record_system, cursor: s.record_cursor, effects: s.record_effects }
+    Sound { mic: s.record_mic, system: s.record_system, cursor: s.record_cursor, effects: s.record_effects, transcribe: s.record_transcribe }
 }
 
 #[tauri::command]
@@ -207,6 +211,7 @@ pub fn set_rec_sound(app: AppHandle, sound: Sound) -> CmdResult<()> {
     s.record_system = sound.system;
     s.record_cursor = sound.cursor;
     s.record_effects = sound.effects;
+    s.record_transcribe = sound.transcribe;
     crate::settings::save(&st.data_dir, &s).map_err(e)?;
     if let Some(p) = st.video.lock().unwrap().pending.as_mut() {
         p.opts.mic = sound.mic;
@@ -282,6 +287,9 @@ fn run(app: AppHandle, p: Pending, ctl: Arc<AtomicU8>, countdown: bool) {
     let saved = match result {
         Ok(Some(rec)) => store_media(&app, &rec.poster, &p.source_app, &p.title, Some((&rec.path, rec.duration_ms))).and_then(|id| {
             let _ = std::fs::remove_dir_all(&work);
+            if settings(&app).record_transcribe {
+                state.video.lock().unwrap().transcribe.insert(id.clone());
+            }
             open_video_editor(&app, &id)
         }),
         Ok(None) => Ok(()),
@@ -567,6 +575,52 @@ fn video_title(meta: &crate::library::CaptureMeta) -> String {
 fn clock(s: f64) -> String {
     let t = s.max(0.0).round() as u64;
     format!("{}:{:02}", t / 60, t % 60)
+}
+
+// ---------------------------------------------------------------- transcripts
+
+/// The video's sound for speech recognition: 16 kHz mono float samples.
+#[tauri::command]
+pub async fn video_speech(app: AppHandle, id: String) -> CmdResult<tauri::ipc::Response> {
+    let (src, _) = video_file(&app, &id)?;
+    let pcm = tauri::async_runtime::spawn_blocking(move || {
+        if !ffmpeg::probe(&src)?.has_audio {
+            return Err("This video has no sound to transcribe.".to_string());
+        }
+        ffmpeg::speech_audio(&src)
+    })
+    .await
+    .map_err(e)??;
+    Ok(tauri::ipc::Response::new(pcm))
+}
+
+/// Keeps a video's transcript (the editor's JSON with timestamps) and makes
+/// its words searchable in the library.
+#[tauri::command]
+pub fn save_transcript(app: AppHandle, id: String, json: String, text: String) -> CmdResult<()> {
+    let st = app.state::<AppState>();
+    let lib = st.library.lock().unwrap();
+    std::fs::write(lib.transcript_path(&id), json).map_err(e)?;
+    lib.set_transcript(&id, &text).map_err(e)
+}
+
+#[tauri::command]
+pub fn load_transcript(app: AppHandle, id: String) -> Option<String> {
+    let path = app.state::<AppState>().library.lock().unwrap().transcript_path(&id);
+    std::fs::read_to_string(path).ok()
+}
+
+/// Writes a transcript to the text file the person chose.
+#[tauri::command]
+pub fn save_text_file(path: String, text: String) -> CmdResult<()> {
+    std::fs::write(path, text).map_err(e)
+}
+
+/// Whether this video was just recorded with "Transcribe" on, so the editor
+/// should start right away. Asking clears it.
+#[tauri::command]
+pub fn take_auto_transcribe(app: AppHandle, id: String) -> bool {
+    app.state::<AppState>().video.lock().unwrap().transcribe.remove(&id)
 }
 
 /// Saves the frame at `at` seconds as a new screenshot and opens it in the

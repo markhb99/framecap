@@ -31,6 +31,8 @@ pub struct Settings {
     pub record_cursor: bool,
     /// Highlight the pointer and show clicks in videos.
     pub record_effects: bool,
+    /// Transcribe new recordings when they open in the editor.
+    pub record_transcribe: bool,
     /// Blur emails, card numbers and faces in every new capture.
     pub auto_redact: bool,
 }
@@ -104,6 +106,7 @@ impl Default for Settings {
             record_system: true,
             record_cursor: true,
             record_effects: false,
+            record_transcribe: false,
             auto_redact: false,
         }
     }

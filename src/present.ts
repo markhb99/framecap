@@ -136,7 +136,7 @@ new ResizeObserver(draw).observe(stage);
 
 // ---------------------------------------------------------------- recording
 
-let sound: RecSound = { mic: true, system: false, cursor: true, effects: false };
+let sound: RecSound = { mic: true, system: false, cursor: true, effects: false, transcribe: false };
 void api.recSound().then((s) => {
   sound = s;
   $("mic").setAttribute("aria-pressed", String(s.mic));

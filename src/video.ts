@@ -6,6 +6,7 @@ import { ask, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api, fileUrl, hydrateIcons, toast, type CaptureMeta, type LogoPixels, type PipPlacement, type VideoInfo } from "./ipc.ts";
 import { icon } from "./icons.ts";
 import { kept, playable, total, type Edits, type Segment } from "./videoModel.ts";
+import { clean, clock as trClock, toText, type Segment as TrSegment } from "./transcribeModel.ts";
 
 hydrateIcons(document, icon);
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -81,7 +82,7 @@ function render() {
   ($("apply") as HTMLButtonElement).disabled = !changed || busy;
   const k = total(kept(edits));
   $("kept").textContent = changed ? `Keeping ${short(k)} of ${short(d)}` : "";
-  for (const b of ["save-mp4", "save-gif", "delete-capture", "new-video", "logo-btn", "save-frame", "save-clip", "pip-btn"]) ($(b) as HTMLButtonElement).disabled = busy;
+  for (const b of ["save-mp4", "save-gif", "delete-capture", "new-video", "logo-btn", "save-frame", "save-clip", "pip-btn", "tr-btn"]) ($(b) as HTMLButtonElement).disabled = busy;
   drawPlayhead();
 }
 
@@ -451,6 +452,7 @@ function gifWidths() {
 $("save-gif").addEventListener("click", () => {
   logoPop.hidden = true;
   pipPop.hidden = true;
+  trPop.hidden = true;
   gifPop.hidden = !gifPop.hidden;
   gifWidths();
   gifNote();
@@ -557,7 +559,8 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     void saveMp4();
   } else if (e.key === "Escape") {
-    if (!pipPop.hidden) pipPop.hidden = true;
+    if (!trPop.hidden) trPop.hidden = true;
+    else if (!pipPop.hidden) pipPop.hidden = true;
     else if (!logoPop.hidden) logoPop.hidden = true;
     else if (!gifPop.hidden) gifPop.hidden = true;
     else if (selection) {
@@ -737,6 +740,7 @@ if (logo.src) logoImg.src = logo.src;
 
 const logoPop = $("logo-pop");
 $("logo-btn").addEventListener("click", () => {
+  trPop.hidden = true;
   gifPop.hidden = true;
   pipPop.hidden = true;
   logoPop.hidden = !logoPop.hidden;
@@ -930,6 +934,7 @@ function updatePip(next: Partial<Pip>) {
 
 $("pip-btn").addEventListener("click", () => {
   logoPop.hidden = true;
+  trPop.hidden = true;
   gifPop.hidden = true;
   pipPop.hidden = !pipPop.hidden;
   if (!pipPop.hidden) void renderPipList();
@@ -1001,6 +1006,7 @@ async function load() {
   renderLogoPanel();
   placeLogo();
   void restorePip();
+  void restoreTranscript();
   try {
     const strip = await api.videoStrip(id);
     stripUrl = fileUrl(strip);
@@ -1009,5 +1015,151 @@ async function load() {
     console.warn("no filmstrip", e);
   }
 }
+
+// ---------------------------------------------------------------- transcript
+
+const trPop = $("tr-pop");
+let trSegs: TrSegment[] = [];
+let trWorker: Worker | null = null;
+let transcribing = false;
+
+function showTranscript() {
+  const box = $("tr-text");
+  const segs = clean(trSegs);
+  box.hidden = !segs.length;
+  $("tr-actions").hidden = !segs.length || transcribing;
+  box.replaceChildren(
+    ...segs.map((s) => {
+      const row = document.createElement("div");
+      row.className = "tr-line";
+      row.dataset.start = String(s.start);
+      const t = document.createElement("time");
+      t.textContent = trClock(s.start);
+      const p = document.createElement("span");
+      p.textContent = s.text.trim();
+      row.append(t, p);
+      row.addEventListener("click", () => {
+        video.currentTime = s.start;
+        seek(s.start);
+      });
+      return row;
+    }),
+  );
+  $("tr-btn").classList.toggle("on", segs.length > 0);
+  ($("tr-run") as HTMLButtonElement).textContent = segs.length ? "Transcribe again" : "Transcribe";
+}
+
+/** Highlights the line being spoken while the video plays. */
+function syncTranscript() {
+  if (trPop.hidden || !trSegs.length) return;
+  const t = video.currentTime;
+  for (const row of Array.from($("tr-text").children) as HTMLElement[]) {
+    const start = Number(row.dataset.start);
+    const next = row.nextElementSibling as HTMLElement | null;
+    const on = t >= start && (!next || t < Number(next.dataset.start));
+    if (on !== row.classList.contains("now")) {
+      row.classList.toggle("now", on);
+      if (on) row.scrollIntoView({ block: "nearest" });
+    }
+  }
+}
+video.addEventListener("timeupdate", syncTranscript);
+
+function trStatus(text: string, frac: number | null) {
+  $("tr-status").textContent = text;
+  $("tr-bar").hidden = frac === null;
+  $("tr-fill").style.width = `${Math.round((frac ?? 0) * 100)}%`;
+}
+
+async function transcribe() {
+  if (transcribing) return;
+  transcribing = true;
+  ($("tr-run") as HTMLButtonElement).disabled = true;
+  ($("tr-quality") as HTMLSelectElement).disabled = true;
+  $("tr-actions").hidden = true;
+  trStatus("Getting the sound from the video…", 0);
+  const model = ($("tr-quality") as HTMLSelectElement).value;
+  localStorage.setItem("framecap.trModel", model);
+  try {
+    const audio = new Float32Array(await api.videoSpeech(id));
+    trWorker ??= new Worker(new URL("./transcribeWorker.ts", import.meta.url), { type: "module" });
+    const w = trWorker;
+    const started = performance.now();
+    trSegs = await new Promise<TrSegment[]>((resolve, reject) => {
+      w.onmessage = (ev: MessageEvent) => {
+        const m = ev.data;
+        if (m.type === "download") {
+          const mb = (n: number) => Math.round(n / 1e6);
+          trStatus(`Downloading the speech model (one time only)… ${mb(m.loaded)} of ${mb(m.total)} MB`, m.total ? m.loaded / m.total : 0);
+        } else if (m.type === "ready") {
+          trStatus("Listening…", 0);
+        } else if (m.type === "progress") {
+          trSegs = m.segments;
+          showTranscript();
+          const left = ((performance.now() - started) / m.done) * (m.total - m.done);
+          const mins = Math.ceil(left / 60000);
+          trStatus(
+            m.done < m.total ? `Listening… ${Math.round((m.done / m.total) * 100)}%, about ${mins} min left` : "Finishing…",
+            m.done / m.total,
+          );
+        } else if (m.type === "done") resolve(m.segments);
+        else if (m.type === "error") reject(new Error(m.message));
+      };
+      w.postMessage({ model, audio }, [audio.buffer]);
+    });
+    transcribing = false;
+    showTranscript();
+    if (!clean(trSegs).length) trStatus("No speech was heard in this video.", null);
+    else {
+      trStatus("Done. Click a line to jump there, or copy it all.", null);
+      await api.saveTranscript(id, JSON.stringify({ model, segments: trSegs }), toText(trSegs, false));
+    }
+  } catch (e) {
+    trStatus(`Couldn't transcribe: ${e instanceof Error ? e.message : e}`, null);
+  } finally {
+    transcribing = false;
+    ($("tr-run") as HTMLButtonElement).disabled = false;
+    ($("tr-quality") as HTMLSelectElement).disabled = false;
+    showTranscript();
+  }
+}
+
+async function restoreTranscript() {
+  const saved = localStorage.getItem("framecap.trModel");
+  if (saved) ($("tr-quality") as HTMLSelectElement).value = saved;
+  try {
+    const json = await api.loadTranscript(id);
+    if (json) {
+      trSegs = (JSON.parse(json) as { segments: TrSegment[] }).segments ?? [];
+      trStatus("Click a line to jump there, or copy it all.", null);
+    }
+  } catch (e) {
+    console.warn("no transcript", e);
+  }
+  showTranscript();
+  if (await api.takeAutoTranscribe(id)) {
+    trPop.hidden = false;
+    void transcribe();
+  }
+}
+
+$("tr-btn").addEventListener("click", () => {
+  logoPop.hidden = true;
+  pipPop.hidden = true;
+  gifPop.hidden = true;
+  trPop.hidden = !trPop.hidden;
+  syncTranscript();
+});
+$("tr-run").addEventListener("click", () => void transcribe());
+$("tr-copy").addEventListener("click", async () => {
+  await api.copyText(toText(trSegs, ($("tr-times") as HTMLInputElement).checked));
+  toast("Copied. Paste it into Notepad, Word or an email.");
+});
+$("tr-save").addEventListener("click", async () => {
+  const path = await saveDialog({ defaultPath: `${baseName()}.txt`, filters: [{ name: "Text", extensions: ["txt"] }] });
+  if (!path) return;
+  await api.saveTextFile(path, toText(trSegs, ($("tr-times") as HTMLInputElement).checked));
+  toast("Transcript saved");
+});
 
 load().catch((e) => toast(`Couldn't open this video: ${e}`, false));

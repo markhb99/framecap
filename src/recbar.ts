@@ -10,12 +10,13 @@ const body = document.body;
 const size = new URLSearchParams(location.search).get("size") ?? "";
 $("sub").textContent = size ? `${size} area` : "";
 
-let sound: RecSound = { mic: true, system: true, cursor: true, effects: false };
+let sound: RecSound = { mic: true, system: true, cursor: true, effects: false, transcribe: false };
 function syncToggles() {
   $("mic").setAttribute("aria-pressed", String(sound.mic));
   $("sys").setAttribute("aria-pressed", String(sound.system));
   $("ptr").setAttribute("aria-pressed", String(sound.cursor));
   $("fx").setAttribute("aria-pressed", String(sound.effects));
+  $("tr").setAttribute("aria-pressed", String(sound.transcribe));
 }
 void api.recSound().then((s) => {
   sound = s;
@@ -30,6 +31,7 @@ $("mic").addEventListener("click", flip("mic"));
 $("sys").addEventListener("click", flip("system"));
 $("ptr").addEventListener("click", flip("cursor"));
 $("fx").addEventListener("click", flip("effects"));
+$("tr").addEventListener("click", flip("transcribe"));
 
 const time = (s: number) => {
   const t = Math.floor(s);

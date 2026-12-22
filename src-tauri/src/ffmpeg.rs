@@ -415,6 +415,41 @@ pub fn frame_rgba(src: &Path, at: f64, p: Probe) -> Result<image::RgbaImage, Str
     image::RgbaImage::from_raw(p.width, p.height, out.stdout[..want].to_vec()).ok_or_else(|| "Couldn't read that frame of the video.".into())
 }
 
+/// The video's sound as 16 kHz mono 32-bit float samples, which speech
+/// recognition expects. Returned as little-endian bytes.
+pub fn speech_audio(src: &Path) -> Result<Vec<u8>, String> {
+    let out = command()
+        .args(["-v", "error", "-i"])
+        .arg(src)
+        .args(["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_f32le", "-f", "wav", "pipe:1"])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(spawn_err)?;
+    if !out.status.success() {
+        return Err(last_line(&out.stderr));
+    }
+    wav_data(&out.stdout).map(<[u8]>::to_vec).ok_or_else(|| "Couldn't read the video's sound.".into())
+}
+
+/// The samples of a WAV file: the body of its "data" chunk. When written to
+/// a pipe the chunk's length is unknown, so take everything after it.
+fn wav_data(wav: &[u8]) -> Option<&[u8]> {
+    if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut i = 12;
+    while i + 8 <= wav.len() {
+        let len = u32::from_le_bytes(wav[i + 4..i + 8].try_into().ok()?) as usize;
+        if &wav[i..i + 4] == b"data" {
+            let body = &wav[i + 8..];
+            let n = if len == 0 || len == u32::MAX as usize { body.len() } else { len.min(body.len()) };
+            return Some(&body[..n - n % 4]);
+        }
+        i += 8 + len + (len & 1);
+    }
+    None
+}
+
 /// A strip of `n` small frames across the video, for the editor's timeline.
 pub fn filmstrip(src: &Path, p: Probe, n: u32, height: u32, dst: &Path) -> Result<(), String> {
     let every = (p.duration_s / n as f64).max(0.05);
@@ -475,6 +510,12 @@ mod tests {
         run(&make, 6.0, |_| {}).unwrap();
         let p = probe(&src).unwrap();
         assert!(p.has_audio && (p.duration_s - 6.0).abs() < 0.2, "{p:?}");
+        // Sound for speech recognition: about 6 s of 16 kHz floats, a loud sine.
+        let pcm = speech_audio(&src).unwrap();
+        let n = pcm.len() / 4;
+        assert!((n as f64 / 16000.0 - 6.0).abs() < 0.3, "{n} samples");
+        let peak = pcm.chunks(4).map(|b| f32::from_le_bytes(b.try_into().unwrap()).abs()).fold(0.0, f32::max);
+        assert!(peak > 0.1 && peak <= 1.01, "peak {peak}");
 
         let segs = [(0.0, 1.5), (3.0, 4.5)];
         let cut = dir.join("cut.mp4");

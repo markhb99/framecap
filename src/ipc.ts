@@ -21,6 +21,7 @@ export interface RecSound {
   system: boolean;
   cursor: boolean;
   effects: boolean;
+  transcribe: boolean;
 }
 
 export interface RecStatus {
@@ -170,6 +171,11 @@ export const api = {
   recSound: () => invoke<RecSound>("rec_sound"),
   setRecSound: (sound: RecSound) => invoke<void>("set_rec_sound", { sound }),
   recStart: () => invoke<void>("rec_start"),
+  videoSpeech: (id: string) => invoke<ArrayBuffer>("video_speech", { id }),
+  saveTranscript: (id: string, json: string, text: string) => invoke<void>("save_transcript", { id, json, text }),
+  loadTranscript: (id: string) => invoke<string | null>("load_transcript", { id }),
+  takeAutoTranscribe: (id: string) => invoke<boolean>("take_auto_transcribe", { id }),
+  saveTextFile: (path: string, text: string) => invoke<void>("save_text_file", { path, text }),
   recDraw: (on: boolean) => invoke<void>("rec_draw", { on }),
   /** The marks' box (x, y, w, h) inside a full drawing of fullW × fullH. */
   recInk: (fullW: number, fullH: number, x: number, y: number, w: number, h: number, rgba: Uint8Array) =>
