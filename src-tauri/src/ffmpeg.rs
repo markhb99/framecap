@@ -235,27 +235,82 @@ impl LogoInput {
     fn input_args(&self) -> Vec<String> {
         vec!["-f".into(), "rawvideo".into(), "-pix_fmt".into(), "rgba".into(), "-s".into(), format!("{}x{}", self.w, self.h), "-i".into(), self.path.to_string_lossy().into()]
     }
-    /// Lays the logo over `[from]`, giving `[to]`. The logo is one frame;
-    /// overlay keeps showing it for the whole video.
-    fn filter(&self, from: &str, to: &str) -> String {
-        format!(";[{from}][1:v]overlay=x={}:y={}:format=auto[{to}]", self.x, self.y)
-    }
 }
 
 /// Arguments that write the kept parts of `src` to an MP4 at `dst`.
-pub fn mp4_args(src: &Path, dst: &Path, segments: &[Segment], p: Probe, logo: Option<&LogoInput>) -> Result<Vec<String>, String> {
+/// A second video laid over the first ("video in video"): where, how wide
+/// (in pixels of the main video), when it starts in the finished video,
+/// and whether its sound is mixed in.
+#[derive(Debug, Clone)]
+pub struct PipInput {
+    pub path: PathBuf,
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub start: f64,
+    pub sound: bool,
+    pub has_audio: bool,
+}
+
+/// What goes on top of the joined video.
+#[derive(Default, Clone, Copy)]
+pub struct Extras<'a> {
+    pub logo: Option<&'a LogoInput>,
+    pub pip: Option<&'a PipInput>,
+}
+
+impl Extras<'_> {
+    /// Adds the extra inputs and filters after `[v]` (and `[a]`), returning
+    /// the labels of the finished video and sound.
+    fn apply(&self, a: &mut Vec<String>, f: &mut String, main_audio: bool, total: f64) -> (String, Option<String>) {
+        let mut v = "v".to_string();
+        let mut au = main_audio.then(|| "a".to_string());
+        let mut next = 1;
+        if let Some(pip) = self.pip {
+            a.extend(["-i".to_string(), pip.path.to_string_lossy().into()]);
+            let i = next;
+            next += 1;
+            let w = pip.w.max(16) & !1;
+            *f += &format!(
+                ";[{i}:v]scale={w}:-2,setpts=PTS-STARTPTS+{s:.3}/TB[pip];[{v}][pip]overlay=x={x}:y={y}:eof_action=pass:format=auto[vp]",
+                s = pip.start,
+                x = pip.x,
+                y = pip.y
+            );
+            v = "vp".into();
+            if pip.sound && pip.has_audio {
+                let ms = (pip.start * 1000.0).round() as u64;
+                *f += &format!(";[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay={ms}:all=1[pa]");
+                au = Some(match au {
+                    Some(m) => {
+                        *f += &format!(";[{m}]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[ma];[ma][pa]amix=inputs=2:duration=first:normalize=0[am]");
+                        "am".into()
+                    }
+                    None => {
+                        *f += &format!(";[pa]apad,atrim=duration={total:.3}[am]");
+                        "am".into()
+                    }
+                });
+            }
+        }
+        if let Some(l) = self.logo {
+            a.extend(l.input_args());
+            *f += &format!(";[{v}][{next}:v]overlay=x={}:y={}:format=auto[vl]", l.x, l.y);
+            v = "vl".into();
+        }
+        (v, au)
+    }
+}
+
+pub fn mp4_args(src: &Path, dst: &Path, segments: &[Segment], p: Probe, extras: Extras) -> Result<Vec<String>, String> {
     let codec = video_codec()?;
     let mut a: Vec<String> = vec!["-y".into(), "-i".into(), src.to_string_lossy().into()];
     let mut f = join_filter(segments, p.has_audio, Some(p.fps));
-    let mut out = "[v]";
-    if let Some(l) = logo {
-        a.extend(l.input_args());
-        f += &l.filter("v", "vl");
-        out = "[vl]";
-    }
-    a.extend(["-filter_complex".to_string(), f, "-map".into(), out.into()]);
-    if p.has_audio {
-        a.extend(["-map", "[a]", "-c:a"].map(String::from));
+    let total: f64 = segments.iter().map(|(x, y)| y - x).sum();
+    let (v, au) = extras.apply(&mut a, &mut f, p.has_audio, total);
+    a.extend(["-filter_complex".to_string(), f, "-map".into(), format!("[{v}]")]);
+    if let Some(au) = au {
+        a.extend(["-map".to_string(), format!("[{au}]"), "-c:a".into()]);
         a.extend([audio_codec().to_string(), "-b:a".into(), "160k".into()]);
     }
     a.extend(codec.args(p.width, p.height, p.fps.round().clamp(1.0, 240.0) as u32));
@@ -266,20 +321,14 @@ pub fn mp4_args(src: &Path, dst: &Path, segments: &[Segment], p: Probe, logo: Op
 
 /// Arguments that turn the kept parts of `src` into an animated GIF with a
 /// palette made for this clip, so screen colours stay true.
-pub fn gif_args(src: &Path, dst: &Path, segments: &[Segment], width: u32, fps: u32, logo: Option<&LogoInput>) -> Vec<String> {
+pub fn gif_args(src: &Path, dst: &Path, segments: &[Segment], width: u32, fps: u32, extras: Extras) -> Vec<String> {
     let mut f = join_filter(segments, false, None);
-    let mut from = "v";
-    if let Some(l) = logo {
-        f += &l.filter("v", "vl");
-        from = "vl";
-    }
+    let mut a: Vec<String> = vec!["-y".into(), "-i".into(), src.to_string_lossy().into()];
+    let total: f64 = segments.iter().map(|(x, y)| y - x).sum();
+    let (from, _) = extras.apply(&mut a, &mut f, false, total);
     f += &format!(
         ";[{from}]fps={fps},scale={width}:-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[g]"
     );
-    let mut a: Vec<String> = vec!["-y".into(), "-i".into(), src.to_string_lossy().into()];
-    if let Some(l) = logo {
-        a.extend(l.input_args());
-    }
     a.extend(["-filter_complex".into(), f, "-map".into(), "[g]".into(), "-loop".into(), "0".into(), dst.to_string_lossy().into()]);
     a
 }
@@ -430,7 +479,7 @@ mod tests {
         let segs = [(0.0, 1.5), (3.0, 4.5)];
         let cut = dir.join("cut.mp4");
         let mut last = 0.0;
-        run(&mp4_args(&src, &cut, &segs, p, None).unwrap(), 3.0, |f| last = f).unwrap();
+        run(&mp4_args(&src, &cut, &segs, p, Extras::default()).unwrap(), 3.0, |f| last = f).unwrap();
         let c = probe(&cut).unwrap();
         assert!((c.duration_s - 3.0).abs() < 0.2 && c.has_audio, "{c:?}");
         assert!(last > 0.5, "progress {last}");
@@ -439,7 +488,7 @@ mod tests {
         let logo = LogoInput { path: dir.join("logo.rgba"), w: 40, h: 20, x: 270, y: 210 };
         std::fs::write(&logo.path, [255u8, 0, 0, 200].repeat(40 * 20)).unwrap();
         let branded = dir.join("logo.mp4");
-        run(&mp4_args(&src, &branded, &segs, p, Some(&logo)).unwrap(), 3.0, |_| {}).unwrap();
+        run(&mp4_args(&src, &branded, &segs, p, Extras { logo: Some(&logo), pip: None }).unwrap(), 3.0, |_| {}).unwrap();
         let b = probe(&branded).unwrap();
         assert!((b.duration_s - 3.0).abs() < 0.2 && b.has_audio, "{b:?}");
         let f = frame_rgba(&src, 1.0, p).unwrap();
@@ -448,7 +497,7 @@ mod tests {
         still(&branded, 2.5, &still_at).unwrap();
         let px = image::open(&still_at).unwrap().to_rgb8().get_pixel(290, 220).0;
         assert!(px[0] > 150 && px[1] < 110 && px[2] < 110, "logo pixel {px:?}");
-        run(&gif_args(&src, &dir.join("logo.gif"), &segs, 200, 12, Some(&logo)), 3.0, |_| {}).unwrap();
+        run(&gif_args(&src, &dir.join("logo.gif"), &segs, 200, 12, Extras { logo: Some(&logo), pip: None }), 3.0, |_| {}).unwrap();
 
         // Two videos of different sizes, one silent, join into one.
         let small = dir.join("small.mp4");
@@ -466,6 +515,20 @@ mod tests {
         let j = probe(&joined).unwrap();
         assert!((j.duration_s - 8.0).abs() < 0.3 && j.has_audio && (j.width, j.height) == (320, 240), "{j:?}");
 
+        // Video in video: the small clip over the main one from 1 s, then
+        // the main clip over itself with its sound mixed in, with a logo.
+        let pip = PipInput { path: small.clone(), x: 150, y: 50, w: 100, start: 1.0, sound: true, has_audio: false };
+        let pv = dir.join("pip.mp4");
+        run(&mp4_args(&src, &pv, &segs, p, Extras { logo: None, pip: Some(&pip) }).unwrap(), 3.0, |_| {}).unwrap();
+        let pp = probe(&pv).unwrap();
+        assert!((pp.duration_s - 3.0).abs() < 0.2 && pp.has_audio, "{pp:?}");
+        let pip2 = PipInput { path: src.clone(), x: 10, y: 10, w: 120, start: 0.5, sound: true, has_audio: true };
+        let pv2 = dir.join("pip2.mp4");
+        run(&mp4_args(&small, &pv2, &[(0.0, 2.0)], sp, Extras { logo: Some(&logo), pip: Some(&pip2) }).unwrap(), 2.0, |_| {}).unwrap();
+        let pp2 = probe(&pv2).unwrap();
+        assert!((pp2.duration_s - 2.0).abs() < 0.2 && pp2.has_audio, "{pp2:?}");
+        run(&gif_args(&src, &dir.join("pip.gif"), &segs, 200, 12, Extras { logo: Some(&logo), pip: Some(&pip) }), 3.0, |_| {}).unwrap();
+
         // The joined video must keep a frame rate: Media Foundation's H.264
         // encoder (and mpeg4, used here to check it) refuse to start without.
         let strict = dir.join("strict.mp4");
@@ -476,7 +539,7 @@ mod tests {
         assert!((probe(&strict).unwrap().fps - 30.0).abs() < 0.5);
 
         let gif = dir.join("clip.gif");
-        run(&gif_args(&src, &gif, &segs, 200, 12, None), 3.0, |_| {}).unwrap();
+        run(&gif_args(&src, &gif, &segs, 200, 12, Extras::default()), 3.0, |_| {}).unwrap();
         let g = probe(&gif).unwrap();
         assert_eq!(g.width, 200);
 

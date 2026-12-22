@@ -1,0 +1,19 @@
+html, body.rdraw { margin: 0; height: 100%; overflow: hidden; background: transparent !important; }
+body.rdraw { -webkit-user-select: none; user-select: none; }
+#ink { position: fixed; inset: 0; width: 100%; height: 100%; }
+body.rdraw[data-on="true"] #ink { cursor: crosshair; }
+/* A faint frame shows the drawing area while drawing is on. */
+body.rdraw[data-on="true"]::after { content: ""; position: fixed; inset: 0; border: 2px dashed rgba(255, 176, 0, 0.7); pointer-events: none; }
+.tools {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 2;
+  display: none; align-items: center; gap: 2px; padding: 5px; border-radius: 11px;
+  background: #17181c; border: 1px solid #3a3d45; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+body.rdraw[data-on="true"] .tools { display: flex; }
+.tools button { width: 34px; height: 32px; padding: 0; display: grid; place-items: center; color: #e6e7ea; background: transparent; border: 1px solid transparent; border-radius: 8px; }
+.tools button:hover { background: #2a2c32; }
+.tools button.on { background: #33363d; border-color: #ffb000; }
+.tools .sw::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.tools .sep { width: 1px; height: 20px; background: #3a3d45; margin: 0 4px; }
+.tools .done { width: auto; padding: 0 12px; background: #ffb000; color: #17181c; font-weight: 600; }
+.tools .done:hover { background: #ffc23d; }

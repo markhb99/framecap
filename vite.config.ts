@@ -17,6 +17,7 @@ export default defineConfig(() => ({
         recbar: "recbar.html",
         video: "video.html",
         present: "present.html",
+        recdraw: "recdraw.html",
       },
     },
   },

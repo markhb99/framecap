@@ -29,3 +29,5 @@ body.rbar {
 .rbar[data-state="countdown"] #pause, .rbar[data-state="saving"] #pause, .rbar[data-state="saving"] #stop, .rbar[data-state="saving"] #cancel { display: none; }
 .rbar[data-state="countdown"] #time { color: #ffb000; }
 @keyframes blink { 50% { opacity: 0.25; } }
+.rbar #draw[aria-pressed="true"] { background: #ffb000; color: #17181c; }
+.rbar[data-state="saving"] #draw, .rbar[data-state="countdown"] #draw { display: none; }

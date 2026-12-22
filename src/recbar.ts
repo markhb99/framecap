@@ -10,11 +10,12 @@ const body = document.body;
 const size = new URLSearchParams(location.search).get("size") ?? "";
 $("sub").textContent = size ? `${size} area` : "";
 
-let sound: RecSound = { mic: true, system: true, cursor: true };
+let sound: RecSound = { mic: true, system: true, cursor: true, effects: false };
 function syncToggles() {
   $("mic").setAttribute("aria-pressed", String(sound.mic));
   $("sys").setAttribute("aria-pressed", String(sound.system));
   $("ptr").setAttribute("aria-pressed", String(sound.cursor));
+  $("fx").setAttribute("aria-pressed", String(sound.effects));
 }
 void api.recSound().then((s) => {
   sound = s;
@@ -28,6 +29,7 @@ const flip = (key: keyof RecSound) => () => {
 $("mic").addEventListener("click", flip("mic"));
 $("sys").addEventListener("click", flip("system"));
 $("ptr").addEventListener("click", flip("cursor"));
+$("fx").addEventListener("click", flip("effects"));
 
 const time = (s: number) => {
   const t = Math.floor(s);
@@ -45,6 +47,14 @@ $("rec").addEventListener("click", () => {
     body.dataset.state = "ready";
     $("sub").textContent = String(e);
   });
+});
+let drawing = false;
+$("draw").addEventListener("click", () => {
+  void api.recDraw(!drawing).catch((e) => ($("sub").textContent = String(e)));
+});
+void listen<boolean>("draw-mode", ({ payload }) => {
+  drawing = payload;
+  $("draw").setAttribute("aria-pressed", String(drawing));
 });
 let paused = false;
 $("pause").addEventListener("click", () => void api.recControl(paused ? "resume" : "pause"));

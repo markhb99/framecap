@@ -24,6 +24,7 @@
       <div class="cluster">
         <span class="save-state muted" id="save-state"></span>
         <button id="delete-capture" class="ghost icon-only danger-text" data-tip="Delete this video" aria-label="Delete this video"><span data-icon="trash"></span></button>
+        <button id="pip-btn" data-tip="Show another video on top of this one"><span data-icon="present"></span>Video in video</button>
         <button id="logo-btn" data-tip="Put your logo or a watermark on the video"><span data-icon="stamp"></span>Logo / Watermark</button>
         <button id="apply" data-tip="Replace the video in your library with the trimmed one"><span data-icon="check"></span>Save trims</button>
         <button id="save-gif" data-tip="Save as an animated GIF"><span data-icon="gif"></span>GIF…</button>
@@ -33,6 +34,7 @@
 
     <main class="vstage" id="vstage">
       <video id="video" preload="auto" playsinline></video>
+      <div id="pip-over" class="pip-over" hidden><video id="pip-video" playsinline preload="auto"></video></div>
       <img id="logo-over" class="logo-over" alt="" hidden />
       <div class="vbusy" id="busy" hidden><div class="bar"><span id="busy-fill"></span></div><div id="busy-text">Working…</div></div>
     </main>
@@ -74,6 +76,21 @@
       </div>
       <p class="muted small hint">Drag the yellow handles (or use <b>Start here</b> and <b>End here</b>) to trim. Drag across the film to cut out a part; click a red part to put it back. Then click <b>Save trims</b>.</p>
     </footer>
+
+    <div class="pop pip-pop" id="pip-pop" hidden>
+      <h3>Video in video</h3>
+      <p class="muted small" id="pip-none">Pick a video from your library to show on top of this one.</p>
+      <div class="pip-list" id="pip-list"></div>
+      <div id="pip-settings" hidden>
+        <div class="field"><span class="label">Starts at <span class="muted" id="pip-start-v"></span></span>
+          <button id="pip-start-here" class="full">Start it at the playhead</button></div>
+        <label class="field"><span class="label">Size <span class="muted" id="pip-size-v"></span></span>
+          <input type="range" id="pip-size" min="10" max="70" step="1" value="30" /></label>
+        <label class="check"><input type="checkbox" id="pip-sound" checked /> Play its sound too</label>
+        <p class="muted small">Drag it on the video to move it. It's added when you click Save MP4 or GIF.</p>
+      </div>
+      <div class="btn-row"><button id="pip-remove" class="ghost danger-text" hidden>Remove</button><button id="pip-done" class="primary">Done</button></div>
+    </div>
 
     <div class="pop" id="logo-pop" hidden>
       <h3>Logo / Watermark</h3>

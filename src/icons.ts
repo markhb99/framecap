@@ -10,6 +10,7 @@ const P: Record<string, string> = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   bolt: '<path d="M13 2.5L4.5 13.5H12l-1 8 8.5-11H12z"/>',
   fixed: '<rect x="4" y="6" width="16" height="12" rx="1.5" stroke-dasharray="3 2.2"/><path d="M8 10h3M8 10v3M16 14h-3M16 14v-3"/>',
+  clicks: '<circle cx="10" cy="10" r="6.5" fill="#f5c400" fill-opacity=".35" stroke="#f59e0b"/><path d="M10 10v10.5l3-2.8 1.9 4.2 1.9-.8-1.9-4.1h4z" fill="currentColor" fill-opacity=".2"/>',
   pointer: '<path d="M5.5 3.5v15l4-3.8 2.6 5.8 2.6-1.1-2.6-5.7h5.4z"/>',
   move: '<rect x="3.5" y="3.5" width="8" height="8" rx="1.5" stroke-dasharray="2.5 2"/><rect x="12.5" y="12.5" width="8" height="8" rx="1.5" fill="currentColor" fill-opacity=".18"/><path d="M9 15.5c0 2 1 3 3 3M15 8.5c0-2-1-3-3-3"/>',
   simplify: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7 9h7M7 12.5h10M7 16h5" stroke-width="2.4"/>',

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Drawing</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/src/recdraw.css" />
+    <script type="module" src="/src/recdraw.ts"></script>
+  </head>
+  <body class="rdraw" data-on="false">
+    <canvas id="ink"></canvas>
+    <div id="tools" class="tools">
+      <button data-tool="arrow" class="on" data-tip="Arrow (A)"><span data-icon="arrow"></span></button>
+      <button data-tool="rect" data-tip="Box (B)"><span data-icon="rect"></span></button>
+      <button data-tool="pen" data-tip="Pen (P)"><span data-icon="pen"></span></button>
+      <button data-tool="step" data-tip="Step number (N)"><span data-icon="step"></span></button>
+      <span class="sep"></span>
+      <button class="sw on" data-color="#ef2b2d" style="--c: #ef2b2d" aria-label="Red"></button>
+      <button class="sw" data-color="#ffb000" style="--c: #ffb000" aria-label="Yellow"></button>
+      <button class="sw" data-color="#1e88ff" style="--c: #1e88ff" aria-label="Blue"></button>
+      <button class="sw" data-color="#22c55e" style="--c: #22c55e" aria-label="Green"></button>
+      <span class="sep"></span>
+      <button id="undo" data-tip="Undo (Ctrl+Z)"><span data-icon="undo"></span></button>
+      <button id="clear" data-tip="Clear all (C)"><span data-icon="trash"></span></button>
+      <button id="done" class="done" data-tip="Stop drawing (Esc). Marks stay until cleared">Done</button>
+    </div>
+  </body>
+</html>

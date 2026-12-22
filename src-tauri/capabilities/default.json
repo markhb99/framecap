@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permissions for the library, overlay and editor windows",
-  "windows": ["library", "overlay", "editor-*", "text-*", "scrollbar", "recbar", "video-*", "present"],
+  "windows": ["library", "overlay", "editor-*", "text-*", "scrollbar", "recbar", "video-*", "present", "recdraw"],
   "permissions": [
     "core:default",
     "core:window:allow-show",

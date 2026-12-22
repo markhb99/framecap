@@ -16,7 +16,8 @@ use crate::{e, settings, store_media, AppState, CmdResult};
 
 pub const BAR_LABEL: &str = "recbar";
 pub const PRESENT_LABEL: &str = "present";
-const BAR_W: f64 = 452.0;
+pub const DRAW_LABEL: &str = "recdraw";
+const BAR_W: f64 = 532.0;
 const BAR_H: f64 = 56.0;
 
 /// A recording that has been set up or is running.
@@ -25,6 +26,8 @@ pub struct State {
     pending: Option<Pending>,
     ctl: Arc<AtomicU8>,
     running: bool,
+    /// The recorded area on the desktop, for the drawing window.
+    area: Option<Rect>,
 }
 
 #[derive(Clone)]
@@ -66,6 +69,7 @@ pub fn prepare(app: &AppHandle, frozen: &FrozenScreen, rect: Rect, source_app: S
         mic: s.record_mic,
         system: s.record_system,
         cursor: s.record_cursor,
+        effects: s.record_effects,
         own_windows: false,
         pointer_scale: 1.0 / k,
     };
@@ -76,7 +80,74 @@ pub fn prepare(app: &AppHandle, frozen: &FrozenScreen, rect: Rect, source_app: S
         v.ctl.store(recorder::RUN, Ordering::SeqCst);
     }
     let area = Rect { x: mon.x + rect.x * k, y: mon.y + rect.y * k, w: rect.w * k, h: rect.h * k };
+    st_area(app, Some(area));
     open_bar(app, mon, area)
+}
+
+fn st_area(app: &AppHandle, area: Option<Rect>) {
+    app.state::<AppState>().video.lock().unwrap().area = area;
+}
+
+/// Closes the recording bar and the drawing window, and forgets the marks.
+fn close_rec_windows(app: &AppHandle) {
+    for label in [BAR_LABEL, PRESENT_LABEL, DRAW_LABEL] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.destroy();
+        }
+    }
+    crate::drawing::set(None);
+    st_area(app, None);
+}
+
+/// Turns drawing on the screen on or off. The see-through window over the
+/// recorded area opens the first time; while drawing is off it lets clicks
+/// through to the apps underneath and the marks stay where they are.
+#[tauri::command]
+pub async fn rec_draw(app: AppHandle, on: bool) -> CmdResult<()> {
+    let area = app.state::<AppState>().video.lock().unwrap().area.ok_or("Drawing works when recording an area of the screen")?;
+    let win = match app.get_webview_window(DRAW_LABEL) {
+        Some(w) => w,
+        None => {
+            if !on {
+                return Ok(());
+            }
+            WebviewWindowBuilder::new(&app, DRAW_LABEL, WebviewUrl::App("recdraw.html".into()))
+                .title("Framecap drawing")
+                .decorations(false)
+                .transparent(true)
+                .resizable(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .content_protected(true)
+                .shadow(false)
+                .focused(true)
+                .position(area.x, area.y)
+                .inner_size(area.w, area.h)
+                .build()
+                .map_err(e)?
+        }
+    };
+    win.set_ignore_cursor_events(!on).map_err(e)?;
+    let _ = app.emit_to(DRAW_LABEL, "draw-mode", on);
+    let _ = app.emit_to(BAR_LABEL, "draw-mode", on);
+    if on {
+        let _ = win.set_focus();
+    } else if let Some(bar) = app.get_webview_window(BAR_LABEL) {
+        // Keep the bar above the drawing window.
+        let _ = bar.set_always_on_top(true);
+    }
+    Ok(())
+}
+
+/// The marks from the drawing window: raw RGBA pixels of the box that holds
+/// them (headers x, y, w, h) inside the whole drawing (headers fw, fh).
+#[tauri::command]
+pub fn rec_ink(request: tauri::ipc::Request<'_>) -> CmdResult<()> {
+    let num = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Expected the drawing's pixels".into()) };
+    let ink = crate::drawing::from_part((num("fw"), num("fh")), (num("x"), num("y"), num("w"), num("h")), bytes)?;
+    crate::drawing::set(ink);
+    Ok(())
 }
 
 fn open_bar(app: &AppHandle, mon: Rect, area: Rect) -> CmdResult<()> {
@@ -118,12 +189,14 @@ pub struct Sound {
     mic: bool,
     system: bool,
     cursor: bool,
+    #[serde(default)]
+    effects: bool,
 }
 
 #[tauri::command]
 pub fn rec_sound(app: AppHandle) -> Sound {
     let s = settings(&app);
-    Sound { mic: s.record_mic, system: s.record_system, cursor: s.record_cursor }
+    Sound { mic: s.record_mic, system: s.record_system, cursor: s.record_cursor, effects: s.record_effects }
 }
 
 #[tauri::command]
@@ -133,11 +206,13 @@ pub fn set_rec_sound(app: AppHandle, sound: Sound) -> CmdResult<()> {
     s.record_mic = sound.mic;
     s.record_system = sound.system;
     s.record_cursor = sound.cursor;
+    s.record_effects = sound.effects;
     crate::settings::save(&st.data_dir, &s).map_err(e)?;
     if let Some(p) = st.video.lock().unwrap().pending.as_mut() {
         p.opts.mic = sound.mic;
         p.opts.system = sound.system;
         p.opts.cursor = sound.cursor;
+        p.opts.effects = sound.effects;
     }
     Ok(())
 }
@@ -176,9 +251,7 @@ pub fn rec_control(app: AppHandle, action: String) {
     if code == recorder::CANCEL && !v.running {
         v.pending = None;
         drop(v);
-        if let Some(w) = app.get_webview_window(BAR_LABEL) {
-            let _ = w.destroy();
-        }
+        close_rec_windows(&app);
     }
 }
 
@@ -205,11 +278,7 @@ fn run(app: AppHandle, p: Pending, ctl: Arc<AtomicU8>, countdown: bool) {
     let work = state.cache_dir.join(format!("rec-{}", uuid::Uuid::new_v4().simple()));
     let result = if cancelled { Ok(None) } else { recorder::record(p.opts, &work, ctl, status) };
     state.video.lock().unwrap().running = false;
-    for label in [BAR_LABEL, PRESENT_LABEL] {
-        if let Some(w) = app.get_webview_window(label) {
-            let _ = w.destroy();
-        }
-    }
+    close_rec_windows(&app);
     let saved = match result {
         Ok(Some(rec)) => store_media(&app, &rec.poster, &p.source_app, &p.title, Some((&rec.path, rec.duration_ms))).and_then(|id| {
             let _ = std::fs::remove_dir_all(&work);
@@ -275,6 +344,7 @@ pub async fn present_record(app: AppHandle, window: tauri::Window, stage: Rect, 
         mic: s.record_mic,
         system: false,
         cursor: true,
+        effects: s.record_effects,
         own_windows: true,
         pointer_scale: monitor.scale_factor() * k,
     };
@@ -404,8 +474,36 @@ fn logo_input(app: &AppHandle, logo: LogoSpec, p: ffmpeg::Probe) -> CmdResult<ff
     Ok(ffmpeg::LogoInput { path, w: logo.w, h: logo.h, x: logo.x.min(p.width - logo.w), y: logo.y.min(p.height - logo.h) })
 }
 
+/// Another library video to show over this one: its id, top-left corner
+/// and width in this video's pixels, when it starts in the finished
+/// video, and whether to mix in its sound.
+#[derive(Deserialize)]
+pub struct PipSpec {
+    id: String,
+    x: u32,
+    y: u32,
+    w: u32,
+    start: f64,
+    sound: bool,
+}
+
+fn pip_input(app: &AppHandle, pip: PipSpec, p: ffmpeg::Probe) -> CmdResult<ffmpeg::PipInput> {
+    let (path, _) = video_file(app, &pip.id)?;
+    let pp = ffmpeg::probe(&path)?;
+    let w = pip.w.clamp(16, p.width);
+    Ok(ffmpeg::PipInput {
+        path,
+        x: pip.x.min(p.width.saturating_sub(16)),
+        y: pip.y.min(p.height.saturating_sub(16)),
+        w,
+        start: pip.start.max(0.0),
+        sound: pip.sound,
+        has_audio: pp.has_audio,
+    })
+}
+
 /// Saves the kept parts as an MP4 or an animated GIF at `path`, with the
-/// logo on it if one is given.
+/// logo and a video-in-video on it if given.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn export_video(
@@ -417,18 +515,21 @@ pub async fn export_video(
     gif_width: Option<u32>,
     gif_fps: Option<u32>,
     logo: Option<LogoSpec>,
+    pip: Option<PipSpec>,
 ) -> CmdResult<()> {
     let (src, _) = video_file(&app, &id)?;
     let p = ffmpeg::probe(&src)?;
     let segs = clean_segments(segments, p.duration_s)?;
     let total: f64 = segs.iter().map(|(a, b)| b - a).sum();
     let dst = PathBuf::from(&path);
+    let pip = pip.map(|v| pip_input(&app, v, p)).transpose()?;
     let logo = logo.map(|l| logo_input(&app, l, p)).transpose()?;
+    let extras = ffmpeg::Extras { logo: logo.as_ref(), pip: pip.as_ref() };
     let args = if kind == "gif" {
         let width = gif_width.unwrap_or(800).clamp(120, p.width.max(120));
-        ffmpeg::gif_args(&src, &dst, &segs, width, gif_fps.unwrap_or(12).clamp(4, 30), logo.as_ref())
+        ffmpeg::gif_args(&src, &dst, &segs, width, gif_fps.unwrap_or(12).clamp(4, 30), extras)
     } else {
-        match ffmpeg::mp4_args(&src, &dst, &segs, p, logo.as_ref()) {
+        match ffmpeg::mp4_args(&src, &dst, &segs, p, extras) {
             Ok(a) => a,
             Err(err) => {
                 if let Some(l) = &logo {
@@ -496,7 +597,7 @@ pub async fn save_video_clip(app: AppHandle, id: String, segments: Vec<Segment>)
     let st = app.state::<AppState>();
     std::fs::create_dir_all(&st.cache_dir).map_err(e)?;
     let tmp = st.cache_dir.join(format!("clip-{}.mp4", uuid::Uuid::new_v4().simple()));
-    let args = ffmpeg::mp4_args(&src, &tmp, &segs, p, None)?;
+    let args = ffmpeg::mp4_args(&src, &tmp, &segs, p, ffmpeg::Extras::default())?;
     let (app2, id2, tmp2) = (app.clone(), id.clone(), tmp.clone());
     let poster = tauri::async_runtime::spawn_blocking(move || -> CmdResult<image::RgbaImage> {
         if let Err(err) = ffmpeg::run(&args, total, |f| {
@@ -581,7 +682,7 @@ async fn save_video_edits_inner(app: &AppHandle, id: &str, segments: Vec<Segment
     let segs = clean_segments(segments, p.duration_s)?;
     let total: f64 = segs.iter().map(|(a, b)| b - a).sum();
     let tmp = src.with_extension("new.mp4");
-    let args = ffmpeg::mp4_args(&src, &tmp, &segs, p, None)?;
+    let args = ffmpeg::mp4_args(&src, &tmp, &segs, p, ffmpeg::Extras::default())?;
     let app2 = app.clone();
     let id2 = id.clone();
     let tmp2 = tmp.clone();

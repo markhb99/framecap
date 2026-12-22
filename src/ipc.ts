@@ -20,6 +20,7 @@ export interface RecSound {
   mic: boolean;
   system: boolean;
   cursor: boolean;
+  effects: boolean;
 }
 
 export interface RecStatus {
@@ -53,6 +54,17 @@ export interface LogoPixels {
   x: number;
   y: number;
   rgba: number[];
+}
+
+/** Another video shown on top: where (in the main video's pixels), and when
+ * it starts in the finished video. */
+export interface PipPlacement {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  start: number;
+  sound: boolean;
 }
 
 /** A kept part of a video, [start, end] in seconds. */
@@ -158,6 +170,12 @@ export const api = {
   recSound: () => invoke<RecSound>("rec_sound"),
   setRecSound: (sound: RecSound) => invoke<void>("set_rec_sound", { sound }),
   recStart: () => invoke<void>("rec_start"),
+  recDraw: (on: boolean) => invoke<void>("rec_draw", { on }),
+  /** The marks' box (x, y, w, h) inside a full drawing of fullW × fullH. */
+  recInk: (fullW: number, fullH: number, x: number, y: number, w: number, h: number, rgba: Uint8Array) =>
+    invoke<void>("rec_ink", rgba, {
+      headers: { fw: String(fullW), fh: String(fullH), x: String(x), y: String(y), w: String(w), h: String(h) },
+    }),
   recControl: (action: "pause" | "resume" | "stop" | "cancel") => invoke<void>("rec_control", { action }),
   openPresenter: (ids: string[]) => invoke<void>("open_presenter", { ids }),
   presentRecord: (stage: { x: number; y: number; w: number; h: number }, title: string) =>
@@ -171,8 +189,16 @@ export const api = {
   installUpdate: () => invoke<void>("install_update"),
   videoInfo: (id: string) => invoke<VideoInfo>("video_info", { id }),
   videoStrip: (id: string) => invoke<string>("video_strip", { id }),
-  exportVideo: (id: string, segments: Segment[], path: string, kind: "mp4" | "gif", gifWidth?: number, gifFps?: number, logo?: LogoPixels | null) =>
-    invoke<void>("export_video", { id, segments, path, kind, gifWidth: gifWidth ?? null, gifFps: gifFps ?? null, logo: logo ?? null }),
+  exportVideo: (
+    id: string,
+    segments: Segment[],
+    path: string,
+    kind: "mp4" | "gif",
+    gifWidth?: number,
+    gifFps?: number,
+    logo?: LogoPixels | null,
+    pip?: PipPlacement | null,
+  ) => invoke<void>("export_video", { id, segments, path, kind, gifWidth: gifWidth ?? null, gifFps: gifFps ?? null, logo: logo ?? null, pip: pip ?? null }),
   saveVideoEdits: (id: string, segments: Segment[]) => invoke<void>("save_video_edits", { id, segments }),
   saveVideoFrame: (id: string, at: number) => invoke<string>("save_video_frame", { id, at }),
   combineVideos: (ids: string[]) => invoke<string>("combine_videos", { ids }),

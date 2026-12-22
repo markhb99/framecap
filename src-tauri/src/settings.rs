@@ -29,6 +29,8 @@ pub struct Settings {
     pub record_system: bool,
     /// Show the pointer in videos.
     pub record_cursor: bool,
+    /// Highlight the pointer and show clicks in videos.
+    pub record_effects: bool,
     /// Blur emails, card numbers and faces in every new capture.
     pub auto_redact: bool,
 }
@@ -101,6 +103,7 @@ impl Default for Settings {
             record_mic: true,
             record_system: true,
             record_cursor: true,
+            record_effects: false,
             auto_redact: false,
         }
     }

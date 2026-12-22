@@ -47,7 +47,11 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
   and tray): select an area, click a window or press Enter for the whole
   screen, then press Record. A small bar outside the recorded area shows the
   time, with pause, stop and cancel; press the hotkey again to stop. Turn the
-  microphone, system sound and mouse pointer on or off on the bar. System
+  microphone, system sound and mouse pointer on or off on the bar, and turn on
+  *click effects* for a yellow highlight round the pointer and a ring at every
+  click. *Draw* on the bar lets you draw arrows, boxes, pen marks and step
+  numbers on the screen while recording (they go into the video; *Done* or Esc
+  hands the mouse back to your apps, *C* clears the marks). System
   sound needs macOS 13 or later on a Mac; Framecap asks for the microphone
   and screen-and-audio permissions the first time.
 - **Video editor**: recordings open with a filmstrip timeline. Drag the yellow
@@ -60,6 +64,9 @@ Working name; easy to change in `src-tauri/tauri.conf.json`.
 - **Your logo on videos**: *Logo* in the video editor. Pick an image once,
   choose the corner, size and how see-through it is. It shows on the video and
   is added to every MP4 and GIF you save (the library copy stays clean).
+- **Video in video**: *Video in video* in the editor lays another library video
+  over this one. Drag it where you want it, size it, choose when it starts and
+  whether its sound is mixed in. It's added to the MP4 and GIF you save.
 - **Save a frame** (`F`) as a screenshot, and **New video** saves the highlighted
   part (or everything you're keeping) as a new video, leaving the original.
 - **Combine videos**: pick videos in the library, in order, and click *Combine

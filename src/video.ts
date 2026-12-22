@@ -3,7 +3,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { ask, save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { api, fileUrl, hydrateIcons, toast, type LogoPixels, type VideoInfo } from "./ipc.ts";
+import { api, fileUrl, hydrateIcons, toast, type CaptureMeta, type LogoPixels, type PipPlacement, type VideoInfo } from "./ipc.ts";
 import { icon } from "./icons.ts";
 import { kept, playable, total, type Edits, type Segment } from "./videoModel.ts";
 
@@ -81,7 +81,7 @@ function render() {
   ($("apply") as HTMLButtonElement).disabled = !changed || busy;
   const k = total(kept(edits));
   $("kept").textContent = changed ? `Keeping ${short(k)} of ${short(d)}` : "";
-  for (const b of ["save-mp4", "save-gif", "delete-capture", "new-video", "logo-btn", "save-frame", "save-clip"]) ($(b) as HTMLButtonElement).disabled = busy;
+  for (const b of ["save-mp4", "save-gif", "delete-capture", "new-video", "logo-btn", "save-frame", "save-clip", "pip-btn"]) ($(b) as HTMLButtonElement).disabled = busy;
   drawPlayhead();
 }
 
@@ -385,6 +385,7 @@ function tick() {
     } else if (at - video.currentTime > 0.03) video.currentTime = at;
   }
   drawPlayhead();
+  syncPip();
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
@@ -411,7 +412,7 @@ async function saveMp4() {
   if (!path) return;
   setBusy(true, "Saving the MP4…");
   try {
-    await api.exportVideo(id, kept(edits), path, "mp4", undefined, undefined, await logoPixels());
+    await api.exportVideo(id, kept(edits), path, "mp4", undefined, undefined, await logoPixels(), pipPlacement());
     toast(logoActive() ? "Saved the MP4 with your logo" : "Saved the MP4");
   } catch (e) {
     toast(`Couldn't save: ${e}`, false);
@@ -449,6 +450,7 @@ function gifWidths() {
 }
 $("save-gif").addEventListener("click", () => {
   logoPop.hidden = true;
+  pipPop.hidden = true;
   gifPop.hidden = !gifPop.hidden;
   gifWidths();
   gifNote();
@@ -464,7 +466,7 @@ $("gif-go").addEventListener("click", async () => {
   const fps = Number(($("gif-fps") as HTMLSelectElement).value);
   setBusy(true, "Making the GIF…");
   try {
-    await api.exportVideo(id, kept(edits), path, "gif", Math.min(w, info.width), fps, await logoPixels());
+    await api.exportVideo(id, kept(edits), path, "gif", Math.min(w, info.width), fps, await logoPixels(), pipPlacement());
     toast("Saved the GIF");
   } catch (e) {
     toast(`Couldn't make the GIF: ${e}`, false);
@@ -555,7 +557,8 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     void saveMp4();
   } else if (e.key === "Escape") {
-    if (!logoPop.hidden) logoPop.hidden = true;
+    if (!pipPop.hidden) pipPop.hidden = true;
+    else if (!logoPop.hidden) logoPop.hidden = true;
     else if (!gifPop.hidden) gifPop.hidden = true;
     else if (selection) {
       selection = null;
@@ -735,6 +738,7 @@ if (logo.src) logoImg.src = logo.src;
 const logoPop = $("logo-pop");
 $("logo-btn").addEventListener("click", () => {
   gifPop.hidden = true;
+  pipPop.hidden = true;
   logoPop.hidden = !logoPop.hidden;
   renderLogoPanel();
   if (!logoPop.hidden && !logo.src) $("logo-file").click();
@@ -781,6 +785,206 @@ async function shrinkImage(file: File): Promise<string> {
   }
 }
 
+// ---------------------------------------------------------------- video in video
+
+interface Pip {
+  id: string;
+  info: VideoInfo;
+  fx: number; // top-left, as a share of the main video's size
+  fy: number;
+  size: number; // % of the main video's width
+  start: number; // seconds, in this video's own time
+  sound: boolean;
+}
+let pip: Pip | null = null;
+const pipKey = () => `framecap.pip.${id}`;
+const pipVideo = $("pip-video") as HTMLVideoElement;
+const pipOver = $("pip-over");
+const pipPop = $("pip-pop");
+
+function savePip() {
+  if (pip) localStorage.setItem(pipKey(), JSON.stringify({ ...pip, info: undefined }));
+  else localStorage.removeItem(pipKey());
+}
+
+/** The picture's box in main-video pixels. */
+function pipBox() {
+  const p = pip!;
+  const w = Math.max(16, Math.round((info.width * p.size) / 100)) & ~1;
+  const h = Math.round((w * p.info.height) / Math.max(1, p.info.width));
+  const x = Math.max(0, Math.min(info.width - w, Math.round(p.fx * info.width)));
+  const y = Math.max(0, Math.min(info.height - h, Math.round(p.fy * info.height)));
+  return { w, h, x, y };
+}
+
+/** Where `t` (this video's own time) lands in the finished video, after trims and cuts. */
+function outputTime(t: number) {
+  let out = 0;
+  for (const [a, b] of kept(edits)) {
+    if (t <= a) break;
+    out += Math.min(t, b) - a;
+  }
+  return out;
+}
+
+function pipPlacement(): PipPlacement | null {
+  if (!pip || !info) return null;
+  const b = pipBox();
+  return { id: pip.id, x: b.x, y: b.y, w: b.w, start: outputTime(pip.start), sound: pip.sound };
+}
+
+function placePip() {
+  if (!info || !pip) {
+    pipOver.hidden = true;
+    return;
+  }
+  const scale = Math.min(video.clientWidth / info.width, video.clientHeight / info.height) || 1;
+  const left = video.offsetLeft + (video.clientWidth - info.width * scale) / 2;
+  const top = video.offsetTop + (video.clientHeight - info.height * scale) / 2;
+  const b = pipBox();
+  pipOver.style.left = `${left + b.x * scale}px`;
+  pipOver.style.top = `${top + b.y * scale}px`;
+  pipOver.style.width = `${b.w * scale}px`;
+  pipOver.style.height = `${b.h * scale}px`;
+}
+
+/** Keeps the small video in step with the big one. */
+function syncPip() {
+  if (!pip) return;
+  const local = video.currentTime - pip.start;
+  const showing = local >= 0 && local < pip.info.durationS;
+  pipOver.hidden = !showing;
+  pipVideo.muted = !pip.sound || video.muted;
+  if (!showing) {
+    if (!pipVideo.paused) pipVideo.pause();
+    return;
+  }
+  if (Math.abs(pipVideo.currentTime - local) > (video.paused ? 0.05 : 0.3)) pipVideo.currentTime = local;
+  if (video.paused && !pipVideo.paused) pipVideo.pause();
+  if (!video.paused && pipVideo.paused) void pipVideo.play().catch(() => undefined);
+  pipVideo.playbackRate = video.playbackRate;
+}
+
+async function setPip(next: Pip | null) {
+  pip = next;
+  if (pip) {
+    pipVideo.src = fileUrl(pip.info.path);
+    pipVideo.poster = fileUrl(pip.info.poster);
+  } else {
+    pipVideo.removeAttribute("src");
+    pipVideo.load();
+  }
+  savePip();
+  renderPipPanel();
+  placePip();
+  syncPip();
+  $("pip-btn").classList.toggle("on", !!pip);
+}
+
+async function choosePip(c: CaptureMeta) {
+  try {
+    const vi = await api.videoInfo(c.id);
+    await setPip({ id: c.id, info: vi, fx: pip?.fx ?? 0.66, fy: pip?.fy ?? 0.04, size: pip?.size ?? 30, start: video.currentTime, sound: pip?.sound ?? true });
+  } catch (e) {
+    toast(`Couldn't open that video: ${e}`, false);
+  }
+}
+
+async function renderPipList() {
+  const list = $("pip-list");
+  const videos = (await api.listCaptures()).filter((c) => c.durationMs > 0 && c.id !== id);
+  $("pip-none").textContent = videos.length ? "Pick a video from your library to show on top of this one." : "Record another video first, then you can show it on top of this one.";
+  list.replaceChildren(
+    ...videos.map((c) => {
+      const b = document.createElement("button");
+      b.style.backgroundImage = `url("${fileUrl(c.thumbPath)}")`;
+      b.title = c.sourceTitle || c.sourceApp || "Video";
+      b.classList.toggle("on", pip?.id === c.id);
+      const len = document.createElement("span");
+      len.textContent = short(c.durationMs / 1000);
+      b.append(len);
+      b.addEventListener("click", () => void choosePip(c).then(() => void renderPipList()));
+      return b;
+    }),
+  );
+}
+
+function renderPipPanel() {
+  $("pip-settings").hidden = !pip;
+  $("pip-remove").hidden = !pip;
+  if (!pip) return;
+  $("pip-start-v").textContent = clock(pip.start);
+  ($("pip-size") as HTMLInputElement).value = String(pip.size);
+  $("pip-size-v").textContent = `${pip.size}%`;
+  ($("pip-sound") as HTMLInputElement).checked = pip.sound;
+}
+
+function updatePip(next: Partial<Pip>) {
+  if (!pip) return;
+  pip = { ...pip, ...next };
+  savePip();
+  renderPipPanel();
+  placePip();
+  syncPip();
+}
+
+$("pip-btn").addEventListener("click", () => {
+  logoPop.hidden = true;
+  gifPop.hidden = true;
+  pipPop.hidden = !pipPop.hidden;
+  if (!pipPop.hidden) void renderPipList();
+  renderPipPanel();
+});
+$("pip-done").addEventListener("click", () => (pipPop.hidden = true));
+$("pip-remove").addEventListener("click", () => {
+  void setPip(null).then(() => void renderPipList());
+});
+$("pip-start-here").addEventListener("click", () => updatePip({ start: video.currentTime }));
+$("pip-size").addEventListener("input", (e) => updatePip({ size: Number((e.target as HTMLInputElement).value) }));
+$("pip-sound").addEventListener("change", (e) => updatePip({ sound: (e.target as HTMLInputElement).checked }));
+new ResizeObserver(() => placePip()).observe(video);
+
+{
+  let start: { px: number; py: number; x: number; y: number } | null = null;
+  pipOver.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !info || !pip) return;
+    e.preventDefault();
+    pipOver.setPointerCapture(e.pointerId);
+    pipOver.classList.add("dragging");
+    const b = pipBox();
+    start = { px: e.clientX, py: e.clientY, x: b.x, y: b.y };
+  });
+  pipOver.addEventListener("pointermove", (e) => {
+    if (!start || !info || !pip) return;
+    const scale = Math.min(video.clientWidth / info.width, video.clientHeight / info.height) || 1;
+    const b = pipBox();
+    const x = Math.max(0, Math.min(info.width - b.w, start.x + (e.clientX - start.px) / scale));
+    const y = Math.max(0, Math.min(info.height - b.h, start.y + (e.clientY - start.py) / scale));
+    pip = { ...pip, fx: x / info.width, fy: y / info.height };
+    placePip();
+  });
+  const end = () => {
+    if (!start) return;
+    start = null;
+    pipOver.classList.remove("dragging");
+    savePip();
+  };
+  pipOver.addEventListener("pointerup", end);
+  pipOver.addEventListener("lostpointercapture", end);
+}
+
+async function restorePip() {
+  const saved = localStorage.getItem(pipKey());
+  if (!saved) return;
+  try {
+    const p = JSON.parse(saved) as Omit<Pip, "info">;
+    const vi = await api.videoInfo(p.id);
+    await setPip({ ...p, info: vi });
+  } catch {
+    localStorage.removeItem(pipKey());
+  }
+}
+
 // ---------------------------------------------------------------- start
 
 async function load() {
@@ -796,6 +1000,7 @@ async function load() {
   renderRuler();
   renderLogoPanel();
   placeLogo();
+  void restorePip();
   try {
     const strip = await api.videoStrip(id);
     stripUrl = fileUrl(strip);

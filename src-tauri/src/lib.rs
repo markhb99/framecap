@@ -1,5 +1,7 @@
 mod capture;
 mod compare;
+mod cursorfx;
+mod drawing;
 mod faces;
 mod ffmpeg;
 #[cfg(target_os = "macos")]
@@ -1234,6 +1236,8 @@ pub fn run() {
             video::save_video_frame,
             video::save_video_clip,
             video::combine_videos,
+            video::rec_draw,
+            video::rec_ink,
             compare_captures,
             search_captures,
             auto_redact_done,

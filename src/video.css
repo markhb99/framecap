@@ -58,3 +58,12 @@ body.vid { overflow: hidden; }
 .corner-grid button { height: 34px; padding: 0; justify-content: center; font-size: 16px; }
 .corner-grid button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 #kept { white-space: nowrap; }
+.pip-over { position: absolute; z-index: 2; cursor: move; touch-action: none; border-radius: 6px; overflow: hidden; box-shadow: 0 4px 18px rgba(0,0,0,.45); outline: 2px solid transparent; }
+.pip-over:hover, .pip-over.dragging { outline-color: rgba(255,255,255,.75); }
+.pip-over video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; background: #000; }
+.pip-pop { width: 340px; }
+.pip-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 210px; overflow: auto; margin-bottom: 10px; }
+.pip-list button { position: relative; padding: 0; height: 62px; border-radius: 6px; overflow: hidden; background: #0f1014 center / cover no-repeat; border: 2px solid transparent; }
+.pip-list button.on { border-color: var(--accent); }
+.pip-list button span { position: absolute; right: 3px; bottom: 3px; font-size: 10px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.65); color: #fff; }
+#pip-btn.on { color: var(--accent); border-color: var(--accent); }

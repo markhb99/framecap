@@ -39,6 +39,8 @@ pub struct Options {
     pub system: bool,
     /// Draw the mouse pointer.
     pub cursor: bool,
+    /// Highlight the pointer and show clicks.
+    pub effects: bool,
     /// Keep Framecap's own windows in the video (for talking over screenshots).
     pub own_windows: bool,
     /// Image pixels per point, for drawing the pointer at its real size.
@@ -311,6 +313,8 @@ fn pump(
     let mut latest = to_rgba(first, w, h, crop);
     let mut poster: Option<RgbaImage> = None;
     let mut written: u64 = 0;
+    let mut fx = crate::cursorfx::Effects::default();
+    let mut ink = crate::drawing::Overlay::default();
     let mut last_status = Instant::now() - Duration::from_secs(1);
     let tick = Duration::from_secs_f64(1.0 / fps as f64);
     clock.resume();
@@ -342,6 +346,10 @@ fn pump(
             let due = (clock.elapsed().as_secs_f64() * fps as f64) as u64 + 1;
             if written < due {
                 let mut frame = latest.clone();
+                ink.apply(&mut frame);
+                if opts.effects {
+                    draw_effects(opts, &mut fx, &mut frame);
+                }
                 draw_pointer(opts, &mut frame);
                 while written < due {
                     stdin.write_all(frame.as_raw()).map_err(|_| "The video encoder stopped unexpectedly".to_string())?;
@@ -387,6 +395,15 @@ fn to_rgba(f: xcap::Frame, w: u32, h: u32, crop: Option<Crop>) -> RgbaImage {
     } else {
         image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle)
     }
+}
+
+/// The pointer highlight and click rings, where the pointer is now.
+fn draw_effects(opts: &Options, fx: &mut crate::cursorfx::Effects, frame: &mut RgbaImage) {
+    let Some((px, py, down)) = crate::cursorfx::pointer_state() else { return };
+    let (ox, oy) = opts.screen.origin;
+    let x = (px - ox) * opts.screen.ratio.0 - opts.rect.x;
+    let y = (py - oy) * opts.screen.ratio.1 - opts.rect.y;
+    fx.draw(frame, x, y, down, opts.pointer_scale, Instant::now());
 }
 
 /// Windows' screen duplication leaves the pointer out, so draw it in.
